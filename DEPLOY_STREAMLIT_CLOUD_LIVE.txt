@@ -8,6 +8,10 @@ What you get
 - Optional: an email box under the report. Type one address, press Send, the brief is mailed to it.
 - No scheduler, no automatic collection, no 06:00 run.
 
+Names: there is no separate "Streamlit Cloud mode" setting. The deployment is DEMO_MODE=true (the entry file
+demo_app/streamlit_app.py sets it) plus the Live report page, which switches on when LIVE_REPORT_PASSWORD is set.
+Streamlit's hosting service is called Streamlit Community Cloud (share.streamlit.io).
+
 How it stays safe
 - The demo process never writes. Each report runs in a separate subprocess with its own scratch folder, which is
   deleted afterwards. The demo snapshot is never touched.
@@ -25,26 +29,34 @@ Status: the page and the runner are tested with mocks. It has NOT been run on St
 Expect to fix small things on the first deployment.
 
 
-STEP 1. Push the code (done when this file is committed and pushed to GitHub)
-------------------------------------------------------------------------------
-Streamlit Cloud deploys from a GitHub repo. If the repo is private, grant Streamlit access to it.
+BEFORE YOU START
+----------------
+- A GitHub account with access to the repo SergeGit74/Oil-Gas-Dashboard (the code is already pushed to main).
+- API keys: Anthropic, Serper, Apify, EIA (free). Voyage is NOT needed here.
+- A strong password to use as LIVE_REPORT_PASSWORD. Visitors need it to generate reports.
+- Optional, for the email box: SMTP host, user, password and a sender address.
+- Spending limits set at Anthropic, Apify and Serper (the app's own caps reset on every restart).
 
 
-STEP 2. Create the app
------------------------
-1. Go to https://share.streamlit.io and sign in with GitHub.
-2. "Create app" -> pick the repository, branch main.
-3. Main file path:  demo_app/streamlit_app.py
-4. Python version: 3.11 (Advanced settings).
-5. Do not deploy yet: open "Advanced settings" -> "Secrets" first (step 3).
+STEP 1. Create the app
+----------------------
+1. Go to https://share.streamlit.io and sign in with GitHub. Authorize access to the repo if asked. If the repo is
+   private, grant Streamlit access to it.
+2. Click "Create app" and choose to deploy from an existing repo.
+3. Repository: SergeGit74/Oil-Gas-Dashboard     Branch: main
+4. Main file path:  demo_app/streamlit_app.py
+5. Optional: choose a custom subdomain; it becomes your public URL.
+6. Open "Advanced settings" and set the Python version to 3.11.
+7. Do NOT click Deploy yet: paste the secrets first (step 2).
 
-Streamlit installs demo_app/requirements.txt (it sits next to the entry file). That file now includes anthropic,
+Streamlit installs demo_app/requirements.txt (it sits next to the entry file). That file includes anthropic,
 requests and beautifulsoup4 for the live report.
 
 
-STEP 3. Paste the secrets (TOML)
+STEP 2. Paste the secrets (TOML)
 --------------------------------
-Plain top-level string values only; Streamlit also exposes them to the app as environment variables.
+In "Advanced settings" open the Secrets box and paste the block below with your own values. Use plain top-level
+string values; Streamlit also exposes them to the app as environment variables.
 
     LIVE_REPORT_PASSWORD = "choose-a-long-password"
 
@@ -68,27 +80,39 @@ Plain top-level string values only; Streamlit also exposes them to the app as en
     # LIVE_COOLDOWN_MIN = "10"
     # LIVE_EMAIL_MAX_PER_DAY = "5"
 
-Do NOT set DEMO_MODE (the entry file sets it), DATABASE_URL or DASHBOARD_PASSWORD (that would lock the public demo).
-Never commit secrets to the repo.
+Do NOT set DEMO_MODE (the entry file sets it), DATABASE_URL or DASHBOARD_PASSWORD (that would lock the public
+demo). Never commit secrets to the repo.
 
 
-STEP 4. Deploy and check
-------------------------
-1. Click Deploy. The first build takes a few minutes.
-2. The main page should show the demo banner and the frozen data.
-3. Open "Live report" in the sidebar. Enter the password. Press "Generate live report" once.
-4. Wait for the brief. If something fails, the page shows a short message (secrets are scrubbed). More detail is in
-   the app's "Manage app" logs.
-5. If the email box is enabled, send the report to your own address first.
+STEP 3. Deploy
+--------------
+1. Click Deploy. The first build takes a few minutes (it installs the requirements).
+2. When it loads, the main page should show the demo banner and the frozen data.
+
+
+STEP 4. Check the Live report
+-----------------------------
+1. Open "Live report" in the sidebar.
+2. Enter LIVE_REPORT_PASSWORD.
+3. Press "Generate live report" once (about $0.11, a few minutes).
+4. A brief should appear. If the email box is enabled, send the report to your own address first.
 
 
 IF IT DOES NOT WORK
 -------------------
 - "Missing API settings": a secret name is misspelled or empty. The page lists which.
-- "The report run failed": open Manage app -> logs. Likely a missing package (add it to demo_app/requirements.txt)
-  or an API error (key, quota, workspace id).
+  If the page still says settings are missing although you pasted them, Streamlit may not be passing the secrets to
+  the report subprocess as environment variables. This was not verified; report it and the page will be adjusted.
+- "The report run failed": open "Manage app" (bottom right) and read the logs. Likely a missing package (add it to
+  demo_app/requirements.txt) or an API error (key, quota, workspace id).
 - Email box missing: EMAIL_ENABLED must be "true", and SMTP_HOST and EMAIL_FROM must be set.
-- The report takes longer than LIVE_TIMEOUT_S (900 s): it is stopped; try again.
+- Page says "not enabled": LIVE_REPORT_PASSWORD is missing from the secrets.
+- A report longer than LIVE_TIMEOUT_S (900 s) is stopped; try again.
 - After the app restarts, the daily caps start from zero again.
 
-To turn the live report off: delete LIVE_REPORT_PASSWORD from the secrets. The page then says it is not enabled.
+
+CHANGING THINGS LATER
+---------------------
+- Secrets: Manage app -> Settings -> Secrets. The app restarts and the daily caps reset.
+- New code: push to main; Streamlit redeploys automatically.
+- Turn the live report off: delete LIVE_REPORT_PASSWORD from the secrets.
