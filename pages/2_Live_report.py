@@ -12,13 +12,13 @@ st.set_page_config(page_title="Live report | Oil & Gas Morning Intelligence", la
 auth.require_login()  # the dashboard password, if one is set
 # No demo_mode.start_page() here: its "frozen snapshot, nothing is live" banner would contradict this page.
 
+live_mode.hide_nav_link_if_disabled()
 st.title("Live report")
+if not live_mode.enabled():
+    st.info("The live report is not enabled on this deployment. Set LIVE_REPORT_PASSWORD to turn it on.")
+    st.stop()
 st.caption("Collects today's news and writes a verified, evaluated brief on demand. "
            "AI-generated content, not investment advice.")
-
-if not live_mode.enabled():
-    st.info("The live report is not enabled on this deployment.")
-    st.stop()
 if not auth.live_unlocked():
     st.stop()
 

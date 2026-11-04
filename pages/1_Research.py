@@ -6,9 +6,11 @@ import auth
 import backtest
 import config
 import demo_mode
+import live_mode
 import storage
 
 st.set_page_config(page_title="Research | Oil & Gas Morning Intelligence", layout="wide")
+live_mode.hide_nav_link_if_disabled()
 auth.require_login()
 demo_mode.start_page()  # DEMO_MODE only: stops if the snapshot is unusable, else shows the banner
 storage.init_db()

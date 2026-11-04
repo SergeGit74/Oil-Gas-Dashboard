@@ -64,6 +64,19 @@ def enabled():
     return bool(config.get("LIVE_REPORT_PASSWORD"))
 
 
+HIDE_NAV_CSS = ("<style>[data-testid=\"stSidebarNavLink\"][href$=\"Live_report\"],"
+                "[data-testid=\"stSidebarNavLinkContainer\"]:has([href$=\"Live_report\"]){display:none}</style>")
+
+
+def hide_nav_link_if_disabled():
+    """Call on every page: while LIVE_REPORT_PASSWORD is unset, hide the Live report entry in the sidebar menu.
+    Cosmetic only (CSS): the page itself still refuses to do anything when disabled."""
+    if not enabled():
+        import streamlit as st
+
+        st.markdown(HIDE_NAV_CSS, unsafe_allow_html=True)
+
+
 def missing_keys():
     """Names of the API settings a report needs that are empty."""
     return [k for k in NEEDED_KEYS if not config.get(k)]

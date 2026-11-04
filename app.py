@@ -12,12 +12,14 @@ import config
 import cost_tracker
 import demo_mode
 import freshness
+import live_mode
 import market_calendar
 import market_data
 import storage
 import story_cluster
 
 st.set_page_config(page_title="Oil & Gas Morning Intelligence", layout="wide")
+live_mode.hide_nav_link_if_disabled()  # before the login form, so the menu entry is hidden there too
 auth.require_login()  # optional password; stops the page here until it is entered
 demo_mode.start_page()  # DEMO_MODE only: stops if the snapshot is unusable, else shows the banner
 storage.init_db()

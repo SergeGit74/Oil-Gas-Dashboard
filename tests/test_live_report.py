@@ -200,3 +200,23 @@ def test_pipeline_imports_without_the_vector_store_packages():
     out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True,
                          env={**os.environ, "DEMO_MODE": "", "DATA_DIR": str(ROOT / "tests")})
     assert out.stdout.strip() == "ok", out.stderr[-400:]
+
+
+def test_menu_entry_is_hidden_until_the_live_report_is_enabled(monkeypatch, db):
+    """Every page hides the Live report link in the sidebar menu while LIVE_REPORT_PASSWORD is unset, and not after."""
+    app = str(ROOT / "app.py")
+    research = str(ROOT / "pages" / "1_Research.py")
+    for page in (app, research, PAGE):
+        at = AppTest.from_file(page, default_timeout=60).run()
+        assert not at.exception and any("Live_report" in m.value and "display:none" in m.value for m in at.markdown)
+    monkeypatch.setenv("LIVE_REPORT_PASSWORD", SECRET)
+    for page in (app, research, PAGE):
+        at = AppTest.from_file(page, default_timeout=60).run()
+        assert not at.exception and not any("display:none" in m.value for m in at.markdown)
+
+
+def test_disabled_page_shows_only_the_how_to_enable_message():
+    """With no password the page shows a title and how to enable it, not the feature description."""
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert any("Set LIVE_REPORT_PASSWORD" in i.value for i in at.info)
+    assert not any("Collects today's news" in c.value for c in at.caption)
