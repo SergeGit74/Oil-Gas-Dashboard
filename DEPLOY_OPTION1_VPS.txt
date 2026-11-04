@@ -1,0 +1,113 @@
+DEPLOYMENT OPTION 1: ONE VM / VPS RUNNING THE DOCKER STACK
+===========================================================
+
+What this gives you
+- The scheduler runs once a day at 06:00 Asia/Dubai (SCHEDULER_MODE=deployment): collect, ingest, brief,
+  evaluation, email.
+- The dashboard runs on the same server and shares the same data volume.
+- A password-protected "Update news now" button in the dashboard sidebar for later updates (about $0.11 a press).
+
+Status: the Docker image is built and smoke-tested in CI, but the scheduler container and the data volume have
+never been run end to end. Treat the first start as a test.
+
+Need: a Linux VPS with 2 GB RAM or more, SSH access, and your API keys.
+
+
+STEP 1. Install Docker on the server
+------------------------------------
+  ssh user@your-server
+  curl -fsSL https://get.docker.com | sh
+  sudo usermod -aG docker $USER        (then log out and back in)
+
+
+STEP 2. Get the code onto the server
+------------------------------------
+  git clone https://github.com/SergeGit74/Oil-Gas-Dashboard.git
+  cd Oil-Gas-Dashboard
+
+If the repo is private, use a deploy key or a token. The clone does not contain .env, so your keys never travel
+through git.
+
+
+STEP 3. Create .env on the server
+---------------------------------
+  cp .env.example .env
+  nano .env
+  chmod 600 .env
+
+Fill in (values unquoted, no spaces around =):
+  ANTHROPIC_API_KEY=
+  VOYAGE_API_KEY=
+  EIA_API_KEY=
+  SERPER_API_KEY=
+  APIFY_TOKEN=
+  ANTHROPIC_WORKSPACE_ID=              only if your Anthropic key is organization-scoped
+  SCHEDULER_MODE=deployment
+  DASHBOARD_PASSWORD=                  protects viewing the dashboard
+  REFRESH_PASSWORD=                    protects the update button; use a DIFFERENT value
+Optional:
+  DEPLOY_RUN_HOURS=6                   default is already 6 (one morning run)
+  REFRESH_MAX_PER_DAY=3                update presses a day, all sessions together
+  REFRESH_COOLDOWN_MIN=15              minimum gap between presses
+  EMAIL_ENABLED=true plus the SMTP_* and EMAIL_* settings, if you want the brief mailed
+
+Never print or share .env. Never commit it.
+
+
+STEP 4. Start the stack
+-----------------------
+  docker compose up -d --build
+  docker compose ps                    init exits (normal); scheduler and dashboard should become healthy
+  docker compose logs -f scheduler     look for: "Scheduler started in deployment mode ... runs at 06:00"
+                                       (Ctrl+C stops watching, not the scheduler)
+
+Nothing runs at startup in deployment mode. The first collection happens at the next 06:00 Dubai time. For data
+right away, sign in to the dashboard and press "Update news and brief" (step 6).
+
+
+STEP 5. Reach the dashboard safely
+----------------------------------
+The compose file publishes the dashboard on the server's 127.0.0.1:8501 only, so it is not reachable from the
+internet. Choose one:
+
+A) SSH tunnel (simplest, safest). From your own PC:
+     ssh -L 8501:127.0.0.1:8501 user@your-server
+   then open http://localhost:8501
+
+B) Public HTTPS. Put Caddy or nginx in front, with a domain and a certificate, proxying to 127.0.0.1:8501.
+   Streamlit needs WebSocket support enabled in the proxy.
+   Do NOT change the port mapping in docker-compose.yml to "8501:8501": the built-in password is one shared
+   password with a lockout, not full authentication.
+
+
+STEP 6. Check that it works
+---------------------------
+1. Sign in with DASHBOARD_PASSWORD.
+2. In the sidebar find "Update news now", enter REFRESH_PASSWORD, press "Update news and brief" once
+   (about $0.11, takes a few minutes). A brief should appear.
+3. Next morning, confirm the 06:00 run:
+     docker compose logs scheduler
+   and check the dashboard header.
+
+
+DAY-TO-DAY COMMANDS
+-------------------
+  git pull && docker compose up -d --build     deploy new code
+  docker compose logs -f scheduler             watch the scheduler
+  docker compose ps                            status and health
+  docker compose down                          stop; data is kept
+  NEVER: docker compose down -v                deletes the data volume (database, vector store)
+
+
+THINGS TO WATCH
+---------------
+- Backups: everything lives in the Docker volume "oilgas_data". Back it up from time to time:
+    docker run --rm -v oilgas_data:/data -v $PWD:/b alpine tar czf /b/data.tgz /data
+- Spending: there is no hard cap. Set spending limits with the API providers. DAILY_COST_BUDGET_USD alerts are
+  off in deployment mode.
+- Time zone: the schedule uses SCHEDULER_TZ (default Asia/Dubai), so the server clock does not matter.
+- Prices and events: price tiles and the events calendar are not refreshed in deployment mode. Reload events by
+  hand when you want them:
+    docker compose exec scheduler python -m jobs.load_events
+- Run only one scheduler per data volume; two double every cycle's cost.
+- Expected cost: about $0.11 a day for the morning run, plus about $0.11 per update press.

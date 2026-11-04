@@ -124,6 +124,12 @@ DASHBOARD_LOGIN_LOCKOUT_MIN = int(os.getenv("DASHBOARD_LOGIN_LOCKOUT_MIN") or 15
 # separate password from DASHBOARD_PASSWORD because it spends API money (about $0.11 a press).
 REFRESH_MAX_PER_DAY = int(os.getenv("REFRESH_MAX_PER_DAY") or 3)       # presses a day, all sessions together
 REFRESH_COOLDOWN_MIN = int(os.getenv("REFRESH_COOLDOWN_MIN") or 15)    # minimum gap between presses
+# Live-report page (pages/2_Live_report.py): password-gated on-demand collection + brief, optionally emailed to an
+# address typed on the page. Off unless LIVE_REPORT_PASSWORD is set. Caps are per process and reset on restart.
+LIVE_MAX_PER_DAY = int(os.getenv("LIVE_MAX_PER_DAY") or 3)                  # reports a day
+LIVE_COOLDOWN_MIN = int(os.getenv("LIVE_COOLDOWN_MIN") or 10)               # minimum gap between reports
+LIVE_EMAIL_MAX_PER_DAY = int(os.getenv("LIVE_EMAIL_MAX_PER_DAY") or 5)      # emails a day
+LIVE_TIMEOUT_S = int(os.getenv("LIVE_TIMEOUT_S") or 900)                    # kill a report run after this long
 
 # ---- delivery (Phase 4) ----
 ALERT_MIN_MAGNITUDE = int(os.getenv("ALERT_MIN_MAGNITUDE") or 4)   # verified articles at or above this get a Slack alert

@@ -255,6 +255,13 @@ def test_demo_app_entrypoint_runs_the_dashboard(snap, monkeypatch):
         assert not at.exception and any("Demo snapshot captured" in i.value for i in at.info)
 
 
+def test_live_report_stub_runs_in_demo_mode_and_is_off_without_a_password(snap, monkeypatch):
+    """The Live report page of the demo deployment renders and offers nothing until LIVE_REPORT_PASSWORD is set."""
+    demo_on(monkeypatch, snap)
+    at = render("demo_app/pages/2_Live_report.py")
+    assert not at.exception and any("not enabled" in i.value for i in at.info) and not at.button
+
+
 # ---- the snapshot script -------------------------------------------------------
 
 def snapshot_tables(folder):

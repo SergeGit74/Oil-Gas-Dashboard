@@ -37,7 +37,7 @@ For analysts and physical-contract traders who need a pre-market briefing, the s
 | Jobs that retry or run twice | An atomic once-a-day claim (`run_claims`) caps attempts and spaces retries, so a failing run cannot loop and spend money |
 | Unreliable inputs | Retry with backoff, an Apify run abort on timeout, GDELT as fallback, and per-source health alerts |
 | Hidden spend | Every Claude, Serper and Apify call is recorded per run; known URLs are skipped before any model call; a daily budget alert fires when exceeded |
-| Dashboard exposure | The dashboard is read-only against the store, binds to `127.0.0.1`, and has an optional password gate. It never starts the pipeline or calls a market-data provider |
+| Dashboard exposure | The dashboard is read-only against the store, binds to `127.0.0.1`, and has an optional password gate. It never calls a market-data provider and starts the pipeline in only two places, both off unless a separate password is set, both capped per day: the sidebar's "Update news now" and the Live report page |
 
 ## Architecture
 
@@ -51,7 +51,8 @@ scheduler process (APScheduler)                                         dashboar
                  -> embed verified articles (Chroma) for archive context              ^
   every 5 min    price poll: Twelve Data / Yahoo / EIA fallback chain -----------------+
   daily 05:30    brief -> claim-level evaluation -> publish or flag -> optional email
-                 (catch-up if missed; deployment mode runs a few times a day instead)
+                 (catch-up if missed; deployment mode runs once at 06:00 by default,
+                 and the password-protected "Update news now" / Live report run it on demand)
 ```
 
 All spend happens in the scheduler process. Details are in [`docs/REFERENCE.md`](docs/REFERENCE.md).
@@ -61,7 +62,7 @@ All spend happens in the scheduler process. Details are in [`docs/REFERENCE.md`]
 | Evidence level | Capabilities |
 |---|---|
 | **Run against live APIs** (once or a few times) | Collection, tagging, sentiment and price check, ingestion, brief generation and evaluation, "ask the desk", the dashboard. The price poller, event calendar, story clustering and the corroboration change ran live for short periods |
-| **Tested with mocks only** | Slack delivery, the brief email, deployment mode (`SCHEDULER_MODE=deployment`), the brief catch-up under real scheduling |
+| **Tested with mocks only** | Slack delivery, the brief email, deployment mode (`SCHEDULER_MODE=deployment`), the sidebar's "Update news now" button, the Live report page and its email box, the brief catch-up under real scheduling |
 | **Not yet exercised** | The cost-budget, evaluation-trend and sentiment-divergence alerts firing; the backtest (needs about 30 days of prices); a hosted PostgreSQL server; the Docker scheduler and data volume (the image builds and its demo container runs in CI, but nothing else has been run); long unattended scheduler runs |
 
 ## Engineering practices
@@ -113,6 +114,10 @@ streamlit run app.py            # terminal 2: dashboard at http://localhost:8501
 
 Python 3.11.5 or newer is needed (tested on 3.11; other versions are untested). Keep `-c constraints.txt`: it is what CI and the Docker image install with, and without it pip picks the newest version of every package, a combination nobody has tested. macOS and Linux: use `cp` and `source venv/bin/activate`. Required keys: Anthropic, Voyage AI, EIA (free), Serper and Apify. Optional: Twelve Data, Slack webhook, SMTP. The full settings table is in [`docs/REFERENCE.md`](docs/REFERENCE.md).
 
+**Deployment mode (one morning run).** Set `SCHEDULER_MODE=deployment` and the scheduler runs a single job at 06:00 `Asia/Dubai` (`DEPLOY_RUN_HOURS`, default `6`): collect, ingest, write and evaluate the brief, email it, check source health. Prices, the event load and the budget check are off. Expected cost is about $0.11 a day. Set `REFRESH_PASSWORD` to add an "Update news now" control to the dashboard sidebar: after the password, one button collects news and regenerates the brief (about $0.11 a press, at most 3 a day, 15 minutes apart). Step-by-step server setup: [`DEPLOY_OPTION1_VPS.txt`](DEPLOY_OPTION1_VPS.txt).
+
+**Public demo with a password-protected Live report (Streamlit Community Cloud).** The demo stays a frozen, read-only snapshot. A second page, *Live report*, is hidden until `LIVE_REPORT_PASSWORD` is set; after the password, one button runs collection and the brief in an isolated subprocess (about $0.11, 3 a day, 10 minutes apart), shows the result, and can email a published brief to one typed address (optionally limited by `LIVE_EMAIL_ALLOWED_DOMAINS`). There is no scheduler, and "Ask the desk" stays off. Setup and secrets: [`DEPLOY_STREAMLIT_CLOUD_LIVE.txt`](DEPLOY_STREAMLIT_CLOUD_LIVE.txt).
+
 **Docker** (`docker compose up -d --build`): the image is **built and smoke-tested in CI** (`.github/workflows/docker.yml`, run 40573072134 on commit 3f45d51, 2026-10-27): it lints the Dockerfile, validates the compose file, builds the image on Linux and, with no API keys, checks its contents, starts the demo container and renders the dashboard in it. The `init` and `scheduler` containers and the data volume have **not** been run yet, and it has not been run on a developer machine, so treat the full stack as untested. A key-free, read-only demo of the frozen snapshot is `docker compose up --build dashboard-demo` (http://localhost:8502).
 
 Two cautions: run only one scheduler per data folder (two double every cycle's cost), and keep the dashboard on `127.0.0.1` unless you put real authentication in front of it, because "ask the desk" spends API credit.
@@ -124,14 +129,15 @@ Two cautions: run only one scheduler per data folder (two double every cycle's c
 - **LLM judgments:** tagging, sentiment and the brief evaluator are model-based and have not been validated against analyst judgment. Thresholds for clustering and corroboration were tuned on small samples.
 - **Evidence depth:** GDELT contributes titles only, and the archive ("ask the desk" and brief context) embeds titles and short snippets, so answers cannot go beyond headlines.
 - **Delivery:** no real Slack message or email has been sent from this repo.
-- **Security:** the dashboard password is a shared secret for local use, not real authentication.
+- **Security:** the dashboard password is a shared secret for local use, not real authentication. The Live report's and the update button's daily caps are held in memory and reset when the app restarts, so set spending limits with the API providers; an email box that takes any address can be misused if its password leaks, so set `LIVE_EMAIL_ALLOWED_DOMAINS`.
 - **Scale:** SQLite and a local vector store suit one machine; a hosted PostgreSQL is untested and `pgvector` is not built.
 - **Data terms:** each source has its own terms. Check them before reusing any data.
 
 ## Repository map
 
 ```
-app.py, pages/            Streamlit dashboard (read-only) and the Research page
+app.py, pages/            Streamlit dashboard, the Research page and the password-gated Live report page
+live_mode.py              Live report support: caps, isolated report subprocess, email to one address
 jobs/                     scheduler, collection, prices, ingestion, evaluation, email, health and budget checks
 llm_pipeline.py           trust tiers, commentary rule, injection flags, tagging, brief generation
 brief_evaluation.py       claim decomposition, entailment, numeric and coverage checks

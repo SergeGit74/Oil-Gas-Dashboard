@@ -1,0 +1,94 @@
+STREAMLIT COMMUNITY CLOUD: DEMO + PASSWORD-PROTECTED "LIVE REPORT"
+==================================================================
+
+What you get
+- The public demo (frozen snapshot, read-only, no keys needed) exactly as before.
+- A second page, "Live report". It is hidden behind a password. After the password, one button collects today's
+  news (Apify, Serper, Claude tagging), writes and evaluates a brief (about $0.11, a few minutes) and shows it.
+- Optional: an email box under the report. Type one address, press Send, the brief is mailed to it.
+- No scheduler, no automatic collection, no 06:00 run.
+
+How it stays safe
+- The demo process never writes. Each report runs in a separate subprocess with its own scratch folder, which is
+  deleted afterwards. The demo snapshot is never touched.
+- Reports: LIVE_MAX_PER_DAY (3) a day, LIVE_COOLDOWN_MIN (10) minutes apart, for all visitors together.
+- Emails: only PUBLISHED briefs (never ones held for review), exactly one address, no spaces or line breaks,
+  LIVE_EMAIL_MAX_PER_DAY (5) a day, optional domain allow-list LIVE_EMAIL_ALLOWED_DOMAINS.
+- The caps live in memory and reset when the app restarts. Set spending limits with Anthropic, Apify and Serper
+  as the real ceiling. Use a mailbox you do not mind being rate-limited for SMTP.
+
+Not available in this setup
+- "Ask the desk": it needs the Chroma vector store, which Streamlit Cloud wipes on restart. It stays disabled.
+- Prices, events calendar and saved history: the scratch store starts empty on every report.
+
+Status: the page and the runner are tested with mocks. It has NOT been run on Streamlit Cloud with real keys.
+Expect to fix small things on the first deployment.
+
+
+STEP 1. Push the code (done when this file is committed and pushed to GitHub)
+------------------------------------------------------------------------------
+Streamlit Cloud deploys from a GitHub repo. If the repo is private, grant Streamlit access to it.
+
+
+STEP 2. Create the app
+-----------------------
+1. Go to https://share.streamlit.io and sign in with GitHub.
+2. "Create app" -> pick the repository, branch main.
+3. Main file path:  demo_app/streamlit_app.py
+4. Python version: 3.11 (Advanced settings).
+5. Do not deploy yet: open "Advanced settings" -> "Secrets" first (step 3).
+
+Streamlit installs demo_app/requirements.txt (it sits next to the entry file). That file now includes anthropic,
+requests and beautifulsoup4 for the live report.
+
+
+STEP 3. Paste the secrets (TOML)
+--------------------------------
+Plain top-level string values only; Streamlit also exposes them to the app as environment variables.
+
+    LIVE_REPORT_PASSWORD = "choose-a-long-password"
+
+    ANTHROPIC_API_KEY = "..."
+    ANTHROPIC_WORKSPACE_ID = "..."      # only if your key is organization-scoped
+    SERPER_API_KEY = "..."
+    APIFY_TOKEN = "..."
+    EIA_API_KEY = "..."
+
+    # Optional: the email box under the report
+    EMAIL_ENABLED = "true"
+    SMTP_HOST = "smtp.example.com"
+    SMTP_PORT = "587"
+    SMTP_USER = "..."
+    SMTP_PASSWORD = "..."
+    EMAIL_FROM = "desk@example.com"
+    LIVE_EMAIL_ALLOWED_DOMAINS = "yourcompany.com"   # strongly recommended
+
+    # Optional tuning (defaults shown)
+    # LIVE_MAX_PER_DAY = "3"
+    # LIVE_COOLDOWN_MIN = "10"
+    # LIVE_EMAIL_MAX_PER_DAY = "5"
+
+Do NOT set DEMO_MODE (the entry file sets it), DATABASE_URL or DASHBOARD_PASSWORD (that would lock the public demo).
+Never commit secrets to the repo.
+
+
+STEP 4. Deploy and check
+------------------------
+1. Click Deploy. The first build takes a few minutes.
+2. The main page should show the demo banner and the frozen data.
+3. Open "Live report" in the sidebar. Enter the password. Press "Generate live report" once.
+4. Wait for the brief. If something fails, the page shows a short message (secrets are scrubbed). More detail is in
+   the app's "Manage app" logs.
+5. If the email box is enabled, send the report to your own address first.
+
+
+IF IT DOES NOT WORK
+-------------------
+- "Missing API settings": a secret name is misspelled or empty. The page lists which.
+- "The report run failed": open Manage app -> logs. Likely a missing package (add it to demo_app/requirements.txt)
+  or an API error (key, quota, workspace id).
+- Email box missing: EMAIL_ENABLED must be "true", and SMTP_HOST and EMAIL_FROM must be set.
+- The report takes longer than LIVE_TIMEOUT_S (900 s): it is stopped; try again.
+- After the app restarts, the daily caps start from zero again.
+
+To turn the live report off: delete LIVE_REPORT_PASSWORD from the secrets. The page then says it is not enabled.

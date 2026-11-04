@@ -2,9 +2,6 @@
 import math
 from datetime import datetime, timezone
 
-import chromadb
-import voyageai
-
 import config
 import tracked_llm
 
@@ -21,6 +18,7 @@ def _coll():
     """The Chroma collection, created on first use."""
     global _collection
     if _collection is None:
+        import chromadb  # lazy: the live-report deployment runs without the vector store packages
         client = chromadb.PersistentClient(path=config.ARCHIVE_DIR)
         _collection = client.get_or_create_collection("articles", metadata={"hnsw:space": "cosine"})
     return _collection
@@ -31,6 +29,7 @@ def _embed(texts, input_type):
     global _voyage
     if _voyage is None:
         config.require_keys("VOYAGE_API_KEY")
+        import voyageai  # lazy, see _coll
         _voyage = voyageai.Client()
     vectors = []
     for i in range(0, len(texts), EMBED_BATCH):

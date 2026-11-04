@@ -94,7 +94,10 @@ Two processes communicate only through the shared store (`dashboard_store.db`, S
 - **Dashboard** (`app.py`): read-only against `storage`, except "ask the desk", which is wrapped in its own
   `cost_run`, and the sidebar's "Update news now" (`jobs/manual_refresh.py`: collect, ingest, regenerate the brief;
   hidden unless `REFRESH_PASSWORD` is set and in demo mode, behind `auth.refresh_unlocked()` and capped by
-  `claim_daily_run("manual_refresh", ...)`; it is the only exception). Otherwise it must never start the pipeline, call a market-data provider, or send alerts: use
+  `claim_daily_run("manual_refresh", ...)`), and the Live report page (`pages/2_Live_report.py`, `live_mode.py`): it
+  runs `jobs.live_report` in a *subprocess* with `DEMO_MODE` blank and a scratch `DATA_DIR`, so a demo deployment's
+  own process still never writes; gated by `auth.live_unlocked()` and in-memory caps, email only for published briefs
+  to one validated address. `rag_pipeline` imports chromadb/voyageai lazily so that deployment needs neither. Otherwise it must never start the pipeline, call a market-data provider, or send alerts: use
   `check_source_health(notify=False)`. Price tiles read `price_ticks` in a 60 s fragment. A sidebar fragment (`st.fragment(run_every=...)`) drives the refresh modes; "With scheduler" polls
   `storage.latest_marker()` and reruns only when a run finished.
 

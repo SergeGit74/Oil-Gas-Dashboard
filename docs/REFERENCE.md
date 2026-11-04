@@ -163,6 +163,9 @@ whole organization is rejected with a 400 asking for an `anthropic-workspace-id`
 | `DEMO_MODE` | `false` | `true`, `1` or `yes`: serve the frozen snapshot `demo/demo_store.db` read-only (see "Demo mode"). Ignores `DATABASE_URL` |
 | `DASHBOARD_PASSWORD` | unset | If set, the dashboard shows only a login form until this password is entered |
 | `REFRESH_PASSWORD` | unset | If set, the sidebar shows "Update news now": after this password, a button runs `jobs.manual_refresh` (collection, ingestion, regenerate and evaluate today's brief, in `cost_run("manual_refresh")`; about $0.11). Hidden when unset and in demo mode. Separate lockout from the login |
+| `LIVE_REPORT_PASSWORD` | unset | If set, the Live report page (`pages/2_Live_report.py`) is usable: after this password one button runs `jobs.live_report` in a subprocess with a scratch `DATA_DIR` and `DEMO_MODE` blank (collection plus brief and evaluation, no vector store; about $0.11), shows the brief, and can email a *published* brief to one address typed on the page. Works from the demo deployment because the page's own process never writes |
+| `LIVE_MAX_PER_DAY` / `LIVE_COOLDOWN_MIN` / `LIVE_EMAIL_MAX_PER_DAY` / `LIVE_TIMEOUT_S` | `3` / `10` / `5` / `900` | In-memory caps (reset on restart) for reports and emails, and the report's time limit |
+| `LIVE_EMAIL_ALLOWED_DOMAINS` | empty | Comma-separated recipient domains; empty allows any domain |
 | `REFRESH_MAX_PER_DAY` / `REFRESH_COOLDOWN_MIN` | `3` / `15` | Cap on presses per UTC day (all sessions) and the minimum gap, enforced by `claim_daily_run("manual_refresh", day)` |
 | `DASHBOARD_LOGIN_MAX_ATTEMPTS`, `DASHBOARD_LOGIN_LOCKOUT_MIN` | `5`, `15` | Failed logins before a lockout, and the lockout length (also the window failures are counted in) |
 | `PG_TEST_URL` | unset | Tests only: a PostgreSQL server for the PostgreSQL leg of the test suite |

@@ -57,41 +57,52 @@ def password_matches(given, expected):
                                hashlib.sha256(expected.encode()).digest())
 
 
-_REFRESH_LIMITER = LoginLimiter()  # separate from the login limiter: guessing here never locks anyone out of viewing
+_GATE_LIMITERS = {"refresh": LoginLimiter(), "live": LoginLimiter()}  # one per gate: guessing at one never locks another
 
 
 def reset_limiter():
-    """Replace both shared limiters with fresh ones (used by tests)."""
-    global _LIMITER, _REFRESH_LIMITER
+    """Replace every shared limiter with a fresh one (used by tests)."""
+    global _LIMITER
     _LIMITER = LoginLimiter()
-    _REFRESH_LIMITER = LoginLimiter()
+    for name in _GATE_LIMITERS:
+        _GATE_LIMITERS[name] = LoginLimiter()
 
 
-def refresh_unlocked():
-    """Gate for the on-demand news update. False when REFRESH_PASSWORD is not set (feature off). Otherwise shows a
-    password form until this session enters it (same constant-time check, delay and shared lockout as the login),
-    and returns True once it has. Unlike require_login it never stops the page."""
-    expected = config.get("REFRESH_PASSWORD")
+def _password_gate(setting, name, label):
+    """Shared body of the spending gates: False when `setting` is unset (feature off). Otherwise shows a password form
+    until this session enters it (same constant-time check, delay and lockout as the login) and returns True once it
+    has. Unlike require_login it never stops the page."""
+    expected = config.get(setting)
     if not expected:
         return False
-    if st.session_state.get("refresh_unlocked"):
+    if st.session_state.get(f"{name}_unlocked"):
         return True
-    with st.form("refresh_unlock_form"):
-        given = st.text_input("Update password", type="password")
+    with st.form(f"{name}_unlock_form"):
+        given = st.text_input(label, type="password")
         submitted = st.form_submit_button("Unlock")
-    wait = _REFRESH_LIMITER.locked_for()
+    limiter = _GATE_LIMITERS[name]
+    wait = limiter.locked_for()
     if wait:
         st.error(f"Too many failed attempts. Try again in {int(wait // 60) + 1} minute(s).")
     elif submitted:
         if password_matches(given, expected):
-            _REFRESH_LIMITER.record_success()
-            st.session_state["refresh_unlocked"] = True
+            limiter.record_success()
+            st.session_state[f"{name}_unlocked"] = True
             st.rerun()
-        failures = _REFRESH_LIMITER.record_failure(config.DASHBOARD_LOGIN_MAX_ATTEMPTS,
-                                                   config.DASHBOARD_LOGIN_LOCKOUT_MIN * 60)
+        failures = limiter.record_failure(config.DASHBOARD_LOGIN_MAX_ATTEMPTS, config.DASHBOARD_LOGIN_LOCKOUT_MIN * 60)
         _sleep(min(float(failures), 3.0))
         st.error("Wrong password." if failures else "Too many failed attempts. Locked for a while.")
     return False
+
+
+def refresh_unlocked():
+    """Gate for the sidebar's on-demand news update (REFRESH_PASSWORD)."""
+    return _password_gate("REFRESH_PASSWORD", "refresh", "Update password")
+
+
+def live_unlocked():
+    """Gate for the live-report page (LIVE_REPORT_PASSWORD)."""
+    return _password_gate("LIVE_REPORT_PASSWORD", "live", "Live report password")
 
 
 def require_login():
