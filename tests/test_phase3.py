@@ -382,3 +382,15 @@ def test_research_page_renders_with_insufficient_data(db):
     assert not at.exception
     assert any("Insufficient data" in i.value for i in at.info)
     assert any("not predictive" in w.value for w in at.warning)
+
+
+# ---- numeric fidelity: the same value written differently ---------------------
+
+def test_numeric_check_ignores_trailing_zeros_and_thousands_separators():
+    """128.30 in the brief matches 128.3 in the reference text (and 1,200 matches 1200); invented values still fail."""
+    import brief_evaluation as be
+    context = "Brent spot USD/bbl: 2026-10-23: 128.3, 2026-10-27: 123.1\nStocks 1200 thousand bbl"
+    ok = be.check_numeric_fidelity("Brent was 128.30 and later 123.10; stocks 1,200 [1].", [], context)
+    assert ok == {"ok": True, "unmatched": []}
+    bad = be.check_numeric_fidelity("Brent was 128.31 and 130.0 [1].", [], context)
+    assert bad["ok"] is False and bad["unmatched"] == ["128.31", "130"]

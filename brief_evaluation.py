@@ -2,6 +2,7 @@
 import json
 import re
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 
 import config
 import llm_pipeline
@@ -70,11 +71,20 @@ def _numbers(text):
     text = re.sub(r"\[\d+(?:\s*,\s*\d+)*\]", " ", text)  # drop citation markers
     found = set()
     for m in re.findall(r"\d[\d,]*(?:\.\d+)?", text):
-        norm = m.replace(",", "").rstrip(".")
+        norm = _canonical(m.replace(",", "").rstrip("."))
         if re.fullmatch(r"\d{1,2}", norm) or re.fullmatch(r"20\d\d", norm):
             continue  # small counts, days and years
         found.add(norm)
     return found
+
+
+def _canonical(number):
+    """The same value written one way: 128.30, 128.3 and 128.300 all become '128.3' (a formatting difference between
+    the reference text and the brief must not read as an invented number)."""
+    try:
+        return format(Decimal(number).normalize(), "f")
+    except InvalidOperation:
+        return number
 
 
 def check_numeric_fidelity(brief, articles, extra_context):
