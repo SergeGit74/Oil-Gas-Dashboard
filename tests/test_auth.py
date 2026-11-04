@@ -135,3 +135,72 @@ def test_comparison_uses_a_constant_time_primitive(monkeypatch):
     monkeypatch.setattr(auth.hmac, "compare_digest", lambda a, b: calls.append((len(a), len(b))) or real(a, b))
     auth.password_matches("short", "a much longer expected password")
     assert calls == [(32, 32)]                                        # equal-length digests, whatever the inputs
+
+
+# ---- on-demand news update (REFRESH_PASSWORD) -------------------------------
+
+def sidebar_text(at):
+    """Sidebar subheaders and buttons, joined."""
+    return " ".join([s.value for s in at.sidebar.subheader] + [b.label for b in at.sidebar.button])
+
+
+def test_update_control_is_hidden_without_refresh_password(db):
+    """No REFRESH_PASSWORD: no form and no button, so the dashboard cannot spend money."""
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert not at.exception and "Update news now" not in sidebar_text(at)
+
+
+def test_update_needs_the_refresh_password(monkeypatch, db):
+    """With REFRESH_PASSWORD set, a wrong password keeps the button hidden and the right one reveals it."""
+    monkeypatch.setenv("REFRESH_PASSWORD", SECRET)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    assert "Update news now" in sidebar_text(at) and "Update news and brief" not in sidebar_text(at)
+    at.sidebar.text_input[0].input("wrong")
+    [b for b in at.sidebar.button if b.label == "Unlock"][0].click()
+    at = at.run()
+    assert "Update news and brief" not in sidebar_text(at) and any("Wrong password" in e.value for e in at.sidebar.error)
+    at.sidebar.text_input[0].input(SECRET)
+    [b for b in at.sidebar.button if b.label == "Unlock"][0].click()
+    at = at.run()
+    assert not at.exception and "Update news and brief" in sidebar_text(at)
+
+
+def test_refresh_password_locks_out_after_repeated_failures(monkeypatch, db):
+    """Failed refresh guesses hit the shared lockout; the right password no longer works while it lasts."""
+    monkeypatch.setenv("REFRESH_PASSWORD", SECRET)
+    at = AppTest.from_file(APP, default_timeout=60).run()
+    for _ in range(config.DASHBOARD_LOGIN_MAX_ATTEMPTS):
+        at.sidebar.text_input[0].input("nope")
+        [b for b in at.sidebar.button if b.label == "Unlock"][0].click()
+        at = at.run()
+    at.sidebar.text_input[0].input(SECRET)
+    [b for b in at.sidebar.button if b.label == "Unlock"][0].click()
+    at = at.run()
+    assert "Update news and brief" not in sidebar_text(at) and any("Too many" in e.value for e in at.sidebar.error)
+
+
+def test_manual_refresh_runs_the_steps_once_and_honours_the_cap(monkeypatch, db):
+    """manual_refresh runs collection, ingestion and evaluation under one cost_run, and the claim caps presses."""
+    from jobs import manual_refresh as mr
+    calls = []
+    monkeypatch.setattr(mr, "run_collection", lambda: calls.append("collect"))
+    monkeypatch.setattr(mr, "run_ingestion", lambda: calls.append("ingest"))
+    monkeypatch.setattr(mr, "run_evaluation", lambda: calls.append("evaluate") or "published")
+    monkeypatch.setattr(mr, "check_eval_trend", lambda: calls.append("trend"))
+    first = mr.manual_refresh()
+    assert first == {"ran": True, "errors": [], "brief_status": "published"}
+    assert calls == ["collect", "ingest", "evaluate", "trend"]
+    assert [r for r in storage.recent_run_costs(20) if r["job_name"] == "manual_refresh"]
+    assert mr.manual_refresh()["ran"] is False and calls.count("collect") == 1   # cooldown refuses the second press
+
+
+def test_manual_refresh_reports_a_failed_step_and_continues(monkeypatch, db):
+    """A failing collection is reported but ingestion and the brief still run."""
+    from jobs import manual_refresh as mr
+    monkeypatch.setattr(mr, "run_collection", lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+    monkeypatch.setattr(mr, "run_ingestion", lambda: None)
+    monkeypatch.setattr(mr, "run_evaluation", lambda: "flagged_for_review")
+    monkeypatch.setattr(mr, "check_eval_trend", lambda: None)
+    result = mr.manual_refresh()
+    assert result["ran"] and result["brief_status"] == "flagged_for_review"
+    assert result["errors"] == ["run_collection failed: boom"]

@@ -65,14 +65,14 @@ def test_validate_mode_accepts_defaults_and_rejects_bad_settings(monkeypatch):
 
 
 def test_deployment_defaults_in_a_fresh_process():
-    """With only SCHEDULER_MODE=deployment set, config derives the brief time and staleness limits from the run hours."""
+    """With only SCHEDULER_MODE=deployment set, config derives the brief time and staleness limits from the run hours (one morning run by default: a 24 h gap)."""
     env = {k: ("" if k.startswith(("DEPLOY_", "SCHEDULER_", "STALE_", "BRIEF_", "CATCHUP_", "DESK_")) else v)
            for k, v in os.environ.items()}  # blank (not removed) so the real .env cannot fill them in
     env.update(SCHEDULER_MODE="deployment", PYTHONPATH=str(ROOT), DATA_DIR=str(ROOT / "tests"))
     code = ("import config; print(config.DEPLOYMENT, config.SCHEDULER_TZ, config.BRIEF_HOUR, config.BRIEF_MINUTE, "
             "config.STALE_AFTER_MINUTES, config.STALE_COLLECTION_AMBER_MIN, config.STALE_COLLECTION_RED_MIN)")
     out = subprocess.run([sys.executable, "-c", code], env=env, cwd=ROOT, capture_output=True, text=True, check=True)
-    assert out.stdout.split() == ["True", "Asia/Dubai", "6", "0", "540", "540", "660"]
+    assert out.stdout.split() == ["True", "Asia/Dubai", "6", "0", "1500", "1500", "1620"]
 
 
 # ---- schedule -------------------------------------------------------------

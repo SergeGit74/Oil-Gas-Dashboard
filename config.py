@@ -39,7 +39,7 @@ COLLECTION_INTERVAL_MINUTES = int(os.getenv("COLLECTION_INTERVAL_MINUTES") or 20
 # only falls back so that importing config (and the dashboard) never fails.
 SCHEDULER_MODE = (os.getenv("SCHEDULER_MODE") or "local").strip().lower()
 SCHEDULER_TZ = (os.getenv("SCHEDULER_TZ") or "").strip() or DESK_TIMEZONE
-DEPLOY_RUN_HOURS_RAW = (os.getenv("DEPLOY_RUN_HOURS") or "6,10,14,18,22").strip()
+DEPLOY_RUN_HOURS_RAW = (os.getenv("DEPLOY_RUN_HOURS") or "6").strip()  # one morning run: collect + brief + evaluation
 
 
 def parse_run_hours(raw):
@@ -63,7 +63,7 @@ def longest_gap_minutes(hours):
 try:
     DEPLOY_RUN_HOURS = parse_run_hours(DEPLOY_RUN_HOURS_RAW)
 except ValueError:
-    DEPLOY_RUN_HOURS = [6, 10, 14, 18, 22]
+    DEPLOY_RUN_HOURS = [6]
 DEPLOYMENT = SCHEDULER_MODE == "deployment"
 # Deployment runs a few times a day, so the 20-minute freshness defaults below would be red between every run.
 _gap = longest_gap_minutes(DEPLOY_RUN_HOURS) if DEPLOYMENT else None
@@ -120,6 +120,10 @@ BACKTEST_MIN_OBSERVATIONS = int(os.getenv("BACKTEST_MIN_OBSERVATIONS") or 30)
 # ---- dashboard password (optional; see auth.py) ----
 DASHBOARD_LOGIN_MAX_ATTEMPTS = int(os.getenv("DASHBOARD_LOGIN_MAX_ATTEMPTS") or 5)
 DASHBOARD_LOGIN_LOCKOUT_MIN = int(os.getenv("DASHBOARD_LOGIN_LOCKOUT_MIN") or 15)
+# On-demand "Update news now" (collect + ingest + regenerate the brief). Off unless REFRESH_PASSWORD is set; it is a
+# separate password from DASHBOARD_PASSWORD because it spends API money (about $0.11 a press).
+REFRESH_MAX_PER_DAY = int(os.getenv("REFRESH_MAX_PER_DAY") or 3)       # presses a day, all sessions together
+REFRESH_COOLDOWN_MIN = int(os.getenv("REFRESH_COOLDOWN_MIN") or 15)    # minimum gap between presses
 
 # ---- delivery (Phase 4) ----
 ALERT_MIN_MAGNITUDE = int(os.getenv("ALERT_MIN_MAGNITUDE") or 4)   # verified articles at or above this get a Slack alert

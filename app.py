@@ -69,6 +69,29 @@ with st.sidebar:
         _install_refresher(SCHEDULER_POLL_SECONDS, only_if_new_data=True)
     st.button("Refresh now")  # any interaction re-runs the page against the latest data
 
+    # Password-protected on-demand update: the one place the dashboard starts pipeline work. Off in the demo and
+    # unless REFRESH_PASSWORD is set; capped per day by storage.claim_daily_run inside manual_refresh().
+    if not config.DEMO_MODE and config.get("REFRESH_PASSWORD"):
+        st.subheader("Update news now")
+        st.caption(f"Collects new articles and regenerates today's brief (about $0.11). "
+                   f"Max {config.REFRESH_MAX_PER_DAY} a day, {config.REFRESH_COOLDOWN_MIN} min apart.")
+        if auth.refresh_unlocked():
+            if st.button("Update news and brief", key="manual_refresh_btn"):
+                from jobs.manual_refresh import manual_refresh  # lazy: pulls in the pipeline packages
+                with st.spinner("Collecting, ingesting and regenerating the brief (a few minutes)..."):
+                    result = manual_refresh()
+                if not result["ran"]:
+                    flash = ("warning", "Not run: the daily limit was reached or an update ran recently. Try again later.")
+                elif result["errors"]:
+                    flash = ("error", "Finished with errors: " + "; ".join(result["errors"]))
+                else:
+                    flash = ("success", f"Updated. Brief status: {result['brief_status'] or 'no brief produced'}.")
+                st.session_state["refresh_flash"] = flash
+                st.rerun()  # re-read the store so the page below shows the new articles and brief
+            flash = st.session_state.pop("refresh_flash", None)
+            if flash:
+                getattr(st, flash[0])(flash[1])
+
     st.caption(f"Snapshot captured: {now_utc:%d %b %Y %H:%M} UTC" if config.DEMO_MODE
                else f"Page loaded: {now_utc:%H:%M:%S} UTC")
     finished = storage.last_cycle_finished()

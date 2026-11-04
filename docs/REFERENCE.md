@@ -138,7 +138,7 @@ whole organization is rejected with a 400 asking for an `anthropic-workspace-id`
 | `BRIEF_HOUR`, `BRIEF_MINUTE` | `5`, `30` | Daily brief time in `DESK_TIMEZONE` |
 | `SCHEDULER_MODE` | `local` | `local` runs every job. `deployment` runs only `deployment_cycle` (see "Deployment mode"). Anything else stops the scheduler at startup |
 | `SCHEDULER_TZ` | `DESK_TIMEZONE` | Timezone of `DEPLOY_RUN_HOURS`. Keep it equal to `DESK_TIMEZONE`; the scheduler warns if they differ |
-| `DEPLOY_RUN_HOURS` | `6,10,14,18,22` | Deployment mode: whole hours (0-23, minute 0) at which `deployment_cycle` runs. In deployment mode the default brief time becomes the first hour, and the staleness limits below default to the longest gap between runs plus a margin |
+| `DEPLOY_RUN_HOURS` | `6` (one morning run) | Deployment mode: whole hours (0-23, minute 0) at which `deployment_cycle` runs. In deployment mode the default brief time becomes the first hour, and the staleness limits below default to the longest gap between runs plus a margin |
 | `DATA_DIR` | project folder | Where the database, vector store and evaluation log live. Docker sets it to `/data` |
 | `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | Model used for all Claude calls; prices are looked up by this id |
 | `CATCHUP_AFTER_HOUR`, `CATCHUP_AFTER_MINUTE` | brief time + 30 min (`6`, `0`) | Desk time from which a missed brief is generated |
@@ -162,6 +162,8 @@ whole organization is rejected with a 400 asking for an `anthropic-workspace-id`
 | `DATABASE_URL` | unset | PostgreSQL URL (`postgresql://user:password@host:5432/db`). Unset = the SQLite file. Never logged |
 | `DEMO_MODE` | `false` | `true`, `1` or `yes`: serve the frozen snapshot `demo/demo_store.db` read-only (see "Demo mode"). Ignores `DATABASE_URL` |
 | `DASHBOARD_PASSWORD` | unset | If set, the dashboard shows only a login form until this password is entered |
+| `REFRESH_PASSWORD` | unset | If set, the sidebar shows "Update news now": after this password, a button runs `jobs.manual_refresh` (collection, ingestion, regenerate and evaluate today's brief, in `cost_run("manual_refresh")`; about $0.11). Hidden when unset and in demo mode. Separate lockout from the login |
+| `REFRESH_MAX_PER_DAY` / `REFRESH_COOLDOWN_MIN` | `3` / `15` | Cap on presses per UTC day (all sessions) and the minimum gap, enforced by `claim_daily_run("manual_refresh", day)` |
 | `DASHBOARD_LOGIN_MAX_ATTEMPTS`, `DASHBOARD_LOGIN_LOCKOUT_MIN` | `5`, `15` | Failed logins before a lockout, and the lockout length (also the window failures are counted in) |
 | `PG_TEST_URL` | unset | Tests only: a PostgreSQL server for the PostgreSQL leg of the test suite |
 | `DAILY_COST_BUDGET_USD` | `10` | Daily total above which a budget alert fires |
@@ -333,9 +335,9 @@ and never two at once, so a failing run cannot loop and spend money. With no ver
 brief and no attempt is spent. The dashboard never starts the pipeline; it shows "Brief pending" until a brief
 exists. The catch-up does not rerun the source-health, divergence or budget checks.
 
-**Deployment mode** (`SCHEDULER_MODE=deployment`). For a host that should run a few times a day instead of every
+**Deployment mode** (`SCHEDULER_MODE=deployment`). For a host that should run once (or a few times) a day instead of every
 20 minutes, the scheduler registers one job, `deployment_cycle`, at minute 0 of each hour in `DEPLOY_RUN_HOURS`
-(default 06, 10, 14, 18, 22 in `SCHEDULER_TZ`, default Asia/Dubai). Nothing runs at startup. Inside one
+(default 06 only, in `SCHEDULER_TZ`, default Asia/Dubai: one morning run that collects, briefs and evaluates; set e.g. `6,10,14,18,22` for more). Later updates are on demand through the password-protected "Update news now" control (`REFRESH_PASSWORD`). Nothing runs at startup. Inside one
 `cost_run("deployment_cycle")` it does, in order, each step isolated like the other cycles:
 
 1. `run_collection`, then `run_ingestion`.
@@ -350,7 +352,7 @@ daily brief cycle, the startup catch-up, the sentiment-divergence check and the 
 the price tiles stay on the last stored ticks (the header says "not polled"), the `events` table is not refreshed
 (re-run `python -m jobs.load_events` by hand), and no budget alert fires. The dashboard's staleness limits, the
 container health check and the brief's "due" time follow the run hours. The brief date is the UTC date, so keep the
-run hours within one UTC day (the defaults are 02:00-18:00 UTC). Settings are checked at startup; a bad
+run hours within one UTC day (the default is 02:00 UTC). Settings are checked at startup; a bad
 `SCHEDULER_MODE`, hour or timezone stops the scheduler with a message.
 
 The scheduler's timezone, interval and brief time come from `DESK_TIMEZONE`, `COLLECTION_INTERVAL_MINUTES`,

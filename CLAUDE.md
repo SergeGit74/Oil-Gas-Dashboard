@@ -92,7 +92,9 @@ Two processes communicate only through the shared store (`dashboard_store.db`, S
 - **Missing keys:** `config` never raises at import. Call `config.require_keys(...)` where a key is used; the
   scheduler only warns at startup. The dashboard must start with no paid keys.
 - **Dashboard** (`app.py`): read-only against `storage`, except "ask the desk", which is wrapped in its own
-  `cost_run`. It must never start the pipeline, call a market-data provider, or send alerts: use
+  `cost_run`, and the sidebar's "Update news now" (`jobs/manual_refresh.py`: collect, ingest, regenerate the brief;
+  hidden unless `REFRESH_PASSWORD` is set and in demo mode, behind `auth.refresh_unlocked()` and capped by
+  `claim_daily_run("manual_refresh", ...)`; it is the only exception). Otherwise it must never start the pipeline, call a market-data provider, or send alerts: use
   `check_source_health(notify=False)`. Price tiles read `price_ticks` in a 60 s fragment. A sidebar fragment (`st.fragment(run_every=...)`) drives the refresh modes; "With scheduler" polls
   `storage.latest_marker()` and reruns only when a run finished.
 
