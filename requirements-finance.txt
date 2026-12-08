@@ -5,4 +5,5 @@ duckdb>=1.1
 pyyaml>=6.0
 numpy>=2.0
 pillow>=10.0   # scan rendering (Phase 2); its bundled DejaVu font has its licence in deal_finance/synthetic/fonts
-# Later phases (installed when they start): scikit-learn, statsmodels, mlflow, rapidfuzz
+rapidfuzz>=3.9   # name matching (Phase 2B)
+# Later phases (installed when they start): scikit-learn, statsmodels, mlflow, pytesseract, pypdfium2

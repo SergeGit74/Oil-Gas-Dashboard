@@ -141,3 +141,17 @@ def test_the_two_frozen_thresholds_have_not_been_tuned():
     from deal_finance.settings import load_yaml
     scale = load_yaml("quality.yaml")["scale"]
     assert (scale["single_evidence_max_spread"], scale["low_max_spread"]) == (1000, 50)
+
+
+def test_the_checkpoint_2_thresholds_are_frozen():
+    """Fixed before the first scoring run (docs/VERIFICATION_LOG.md). Changing one needs a new dated entry and its own commit."""
+    from deal_finance.settings import load_yaml
+    cfg = load_yaml("quality.yaml")
+    # repair_edit_distance_max was ADDED after the first scoring run (VERIFICATION_LOG row 19); it is a new key, not a retuned number.
+    assert cfg["ids"].pop("repair_edit_distance_max") == 2
+    assert cfg["ids"] == {"auto_accept_probability": 0.90, "review_floor": 0.50, "assumed_corruption_rate": 0.05,
+                          "corruption_to_specific_id": 0.02, "key_collision_prior": 0.02, "support_odds_per_row": 1.4,
+                          "support_cap_rows": 8, "support_edit_distance_max": 2, "sequence_odds": 10.0, "established_min_rows": 3,
+                          "deal_edit_distance_max": 2}
+    assert cfg["deals"] == {"min_fields_agree": 3, "margin_fields": 1, "suspicious_max_agree": 1, "window_days": 90}
+    assert cfg["names"] == {"accept_score": 92, "accept_margin": 8, "review_floor": 75}

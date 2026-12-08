@@ -76,6 +76,7 @@ class Ctx:
         self.spec, self.seed, self.market, self.start = spec, seed, market, baseline_start
         vocab = load_vocabulary()
         self.counterparties, self.vessels, self.terminals = vocab["counterparties"], vocab["vessels"], vocab["terminals"]
+        self.vendor_pools = vocab["vendors_by_service"]
         self.related = spec["deals"]["related_party"]
 
 
@@ -168,7 +169,7 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
     st_days_est = _i(rng, *ccfg["storage_days"])
     st_extra = _i(rng, *ccfg["storage_extra_days"]["days"]) if rng.random() < float(ccfg["storage_extra_days"]["share"]) else 0
     st_rate = round(_u(rng, *ccfg["storage_usd_per_day"]), -1)
-    st_vendor = str(rng.choice(ccfg["storage_vendors"]))
+    vendor_pick = {svc: str(rng.choice(ctx.vendor_pools[svc])) for svc in ("Freight", "Agency", "Inspection", "Storage")}
     insp = round(_u(rng, *ccfg["inspection_usd"]), -2)
     agency = round(_u(rng, *ccfg["agency_usd"]), -2)
     dem_rate = round(_u(rng, *ccfg["demurrage_usd_per_day"]), -2)
@@ -189,8 +190,8 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
         corr_hours.append(max(4.0, round((hours[-1] + _u(rng, *corr["delta_hours"])) * 2) / 2)
                           if rng.random() < float(corr["share"]) else None)
     ccy = dict(ccfg["vendor_currency"])
-    vendor = dict(ccfg["service_vendor"])
-    vendor["Storage"] = st_vendor
+    vendor = dict(vendor_pick)
+    vendor["Demurrage"] = vendor["Freight"]            # the vessel owner bills freight and demurrage
 
     if is_term:   # explicit plan, overriding the draws above (their rng consumption stays identical)
         commodity, laytime, n_lots = tcfg["commodity"], int(tcfg["laytime_hours"]), int(tcfg["lots"])

@@ -65,3 +65,36 @@ confidence:                      # per rule: change applied at or above `repair`
   sign_one_evidence: 0.60
   account_currency: 0.85
   snapshot: 0.80
+
+# ---- Checkpoint 2 (ids, deals, names). FROZEN before any scoring; see docs/VERIFICATION_LOG.md ("Frozen thresholds, checkpoint 2"). ----
+# Probability of an id repair (rows that share a record key but carry different ids). Independent-corruption model: each row's id is
+# corrupted with probability `assumed_corruption_rate`, to one particular wrong id with probability `corruption_to_specific_id`.
+# Then the odds that the majority id y (k_y rows) is right against a minority id x (k_x rows) are A^(k_y - k_x), with
+# A = (1 - rate) / (rate x specific). Each row outside the group that carries an id in the same deal and column (within
+# `support_edit_distance_max` edits of the rival) multiplies that id's odds by `support_odds_per_row`, up to `support_cap_rows` rows.
+# The result is multiplied by (1 - key_collision_prior): the chance two distinct records share a whole key. Exact ties stay 0.5
+# unless support or the (ablation-only) sequence feature breaks them. These numbers are stated assumptions about corruption in
+# general, not read from the generator; calibration is checked against the truth in the evaluation, never fitted to it.
+ids:
+  auto_accept_probability: 0.90
+  review_floor: 0.50
+  assumed_corruption_rate: 0.05
+  corruption_to_specific_id: 0.02
+  key_collision_prior: 0.02
+  support_odds_per_row: 1.4
+  support_cap_rows: 8
+  support_edit_distance_max: 2
+  sequence_odds: 10.0            # used only in the "with sequence" run; the headline numbers are WITHOUT it
+  established_min_rows: 3
+  deal_edit_distance_max: 2
+  repair_edit_distance_max: 2    # ADDED AFTER THE FIRST SCORING RUN (log row 19): a well-formed id more than this many edits from its
+                                 # rival is not auto-repaired (collisions and distinct records go to review). Not tuned: 2 matches support.
+deals:
+  min_fields_agree: 3            # a deal id is repaired only if the row agrees with the candidate deal's profile on this many fields
+  margin_fields: 1               # and the best candidate beats the runner-up by this many
+  suspicious_max_agree: 1        # an established deal id whose profile agrees on at most this many fields (of 3 or more) is suspect
+  window_days: 90                # a deal's date window runs this long past its last known date
+names:
+  accept_score: 92               # rapidfuzz ratio, 0 to 100, on normalised names
+  accept_margin: 8               # best minus runner-up
+  review_floor: 75               # between this and accept_score (or with a small margin): review; below: not in the master

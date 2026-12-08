@@ -34,7 +34,10 @@ def matches_known_house(name: str, houses) -> str | None:
 
 
 def load_vocabulary() -> dict:
-    return load_yaml("vocabulary.yaml")
+    """The vocabulary with a derived `vendors` list (every vendor of every service, in file order)."""
+    vocab = load_yaml("vocabulary.yaml")
+    vocab["vendors"] = [v for names in vocab["vendors_by_service"].values() for v in names]
+    return vocab
 
 
 def known_houses() -> list:

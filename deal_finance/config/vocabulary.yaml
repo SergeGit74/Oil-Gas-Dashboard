@@ -1,16 +1,63 @@
-# Invented names for the synthetic world (committed demo sample included). None may match a well-known trading
-# house, major or service company (tests/finance/test_names.py checks against known_trading_houses.yaml).
+# Invented names for the synthetic world (committed demo sample included). None may match a well-known trading house, major or
+# service company (tests/finance/test_fin_names.py checks against known_trading_houses.yaml and the sample files' own names).
+# The lists are deliberately awkward: pairs that differ by one letter or one word, and tokens shared across many names, so that a
+# name matcher has real confusions to make. The first-listed related party is Tamarind Strait Petroleum.
 counterparties:
   - Halvorsen Basin Energy
+  - Halvorsen Basin Petroleum
+  - Halverson Basin Energy
   - Quillon Ridge Trading
+  - Quillon Bridge Trading
   - Tamarind Strait Petroleum
+  - Tamarind Strait Marine
   - Obsidian Meadow Resources
-vendors:
-  - Corvane Shipping Agency
-  - Pellmere Port Services
-  - Ardent Keel Inspection
-  - Lowfield Storage Partners
-  - Sunderhay Freight
+  - Obsidian Meadow Holdings
+  - Brackwater Delta Fuels
+  - Brackwater Delta Energy
+  - Corlan Highfield Oil
+  - Corlan Highfield Trading
+  - Wexmoor Pier Petroleum
+  - Westmoor Pier Petroleum
+  - Lantern Cove Energy
+  - Lantern Cove Commodities
+  - Ashgrove Sound Trading
+  - Ashgrove Sound Resources
+  - Dunmere Bay Fuels
+  - Fenwick Harbour Oil
+  - Fenwick Harbor Oil
+  - Greywater Point Energy
+  - Ironbark Crossing Petroleum
+  - Juniper Shoal Trading
+  - Kestrel Narrows Resources
+  - Lowmoor Anchorage Fuels
+  - Marrowdale Reach Energy
+  - Nethercote Landing Oil
+  - Orrin Skerry Trading
+vendors_by_service:
+  Freight:
+    - Sunderhay Freight
+    - Sunderhay Marine Freight
+    - Pellworth Tankers
+    - Pellworth Tanker Lines
+    - Cobalt Strait Shipping
+    - Cobalt Straits Shipping
+  Agency:
+    - Corvane Shipping Agency
+    - Corvane Port Agency
+    - Merrow Harbour Agency
+    - Merrow Harbor Agency
+  Inspection:
+    - Ardent Keel Inspection
+    - Ardent Keel Surveyors
+    - Halcyon Cargo Inspection
+    - Halcyon Cargo Surveys
+  Storage:
+    - Pellmere Port Services
+    - Pellmere Tank Services
+    - Lowfield Storage Partners
+    - Lowfield Tank Storage
+    - Stonebarrow Terminals
+    - Stonebarrow Storage
 terminals:
   - Northgate Tank Farm
   - Brackwater Export Jetty

@@ -59,11 +59,29 @@ costs:
   claim: {share: 0.12, usd: [20000, 150000], release_share: 0.5}
   never_trued_up_share: 0.06      # the freight accrual is never replaced by an invoice
   unit: {Freight: MT, Demurrage: DAY, Storage: DAY, Inspection: LS, Agency: LS}
-  service_vendor: {Freight: Sunderhay Freight, Demurrage: Sunderhay Freight, Agency: Corvane Shipping Agency,
-                   Inspection: Ardent Keel Inspection}
-  storage_vendors: [Pellmere Port Services, Lowfield Storage Partners]
-  vendor_currency: {Sunderhay Freight: EUR, Corvane Shipping Agency: EUR, Pellmere Port Services: AED,
-                    Ardent Keel Inspection: USD, Lowfield Storage Partners: USD}
+  # Each deal picks one vendor per service from the pools in vocabulary.yaml (vendors_by_service); demurrage is billed by the
+  # deal's freight vendor. A vendor bills in one currency.
+  vendor_currency:
+    Sunderhay Freight: EUR
+    Sunderhay Marine Freight: EUR
+    Pellworth Tankers: EUR
+    Pellworth Tanker Lines: EUR
+    Cobalt Strait Shipping: USD
+    Cobalt Straits Shipping: USD
+    Corvane Shipping Agency: EUR
+    Corvane Port Agency: EUR
+    Merrow Harbour Agency: AED
+    Merrow Harbor Agency: AED
+    Ardent Keel Inspection: USD
+    Ardent Keel Surveyors: USD
+    Halcyon Cargo Inspection: USD
+    Halcyon Cargo Surveys: USD
+    Pellmere Port Services: AED
+    Pellmere Tank Services: AED
+    Lowfield Storage Partners: USD
+    Lowfield Tank Storage: USD
+    Stonebarrow Terminals: AED
+    Stonebarrow Storage: AED
   gl_account: {Freight: "510200 Freight", Demurrage: "510310 Demurrage", Storage: "520400 Storage",
                Inspection: "520400 Storage", Agency: "510200 Freight", Claims: "540200 Claims",
                Revenue: "410100 Revenue", FX: "530100 FX"}

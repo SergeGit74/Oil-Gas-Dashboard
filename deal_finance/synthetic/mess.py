@@ -12,6 +12,12 @@ import re
 
 from deal_finance.synthetic.lifecycle import rng_for
 
+def known_names() -> list:
+    from deal_finance.schemas.names import load_vocabulary
+    v = load_vocabulary()
+    return list(v["counterparties"]) + list(v["vendors"])
+
+
 UNIQUE_ID = {"ctrm_etrm_trades": ["trade_id"], "erp_accounting": ["document_no"], "invoice_settlement": ["invoice_no"],
              "bank_statements": ["bank_txn_id"], "terminal_events": ["voyage_id"]}
 DEAL_ID = {t: ["deal_id"] for t in UNIQUE_ID}
@@ -206,12 +212,15 @@ def apply_mess(raw: dict, spec, seed: int, day: dt.date, log: MessLog | None = N
                 log.change(table, row, col, "", "missing_id")
 
     r, p = hits("name_variant")
+    master = set(known_names())
     for table, cols in NAME_COLUMNS.items():
         for row, col in _cells(raw, table, cols):
             if r.random() < p and log.free(table, row, col):
-                new, kind = vary_name(row[col], r)
-                if new != row[col]:
-                    log.change(table, row, col, new, "name_variant", kind)
+                for _ in range(8):           # a typo is never another entity's exact name (an ambiguity, not a defect)
+                    new, kind = vary_name(row[col], r)
+                    if new != row[col] and new not in master:
+                        log.change(table, row, col, new, "name_variant", kind)
+                        break
 
     r, p = hits("scale_1000")
     for table, cols in AMOUNT_COLUMNS.items():

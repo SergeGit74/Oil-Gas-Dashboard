@@ -151,3 +151,114 @@ The scale-slip range is wide because a value whose original sits in the tail of 
 value without a second piece of evidence, and how many such cells a seed draws is chance. The two thresholds that control it
 (`single_evidence_max_spread`, `low_max_spread`) are frozen (see `docs/VERIFICATION_LOG.md`); a higher figure has to come from new
 evidence (linked records), not from tuning them. Every proposed value on a flagged slip was right in the runs examined.
+
+## Data quality, checkpoint 2: identifiers, deals, names
+
+Code: `deal_finance/quality/ids.py`, `deals.py`, `names.py` (run after the field rules, in that order); scoring:
+`deal_finance/evaluation/quality_eval_ids.py` and `quality_report.py`. Settings: `deal_finance/config/quality.yaml` (`ids`, `deals`, `names`).
+The raw layer is never touched: a repaired id lives only in the standardised frame, the raw text is the ledger's `before`, and a run
+raises if a raw frame changes.
+
+**Ids.** Rows that describe one real record share a key made of the other fields (a voyage: deal, vessel, terminal, quantity; an invoice
+line; a trade line; an ERP entry). If they carry different ids, the ids are rivals. The probability that the majority id is right comes from a
+model of independent corruption, not a vote share: odds `A^(k_y - k_x)` with `A = (1 - 0.05) / (0.05 x 0.02)`, about 950, times 1.4 per row
+of support (the same deal and column carries the id in other rows, capped at 8, only for ids within two edits), times the sequence factor
+when that ablation is on, then capped by a 0.02 key-collision prior. So any strict majority is 0.98, and an exact tie is 0.49 and stays a tie.
+A change is made at or above 0.90; between 0.50 and 0.90 it is queued with the candidate; below, it is queued without one. A well-formed id
+further than two edits from its rival is queued, not repaired. An id that fails the column's format never wins; a blank reversal takes
+the `-REV` suffix its partner lacks. Several equal lots with one id each are several records and are left alone. A blank id nobody can fill
+is queued (`id_missing`). Every trade row also gets a `trade_line_key` (its id, or a hash of the record key marked as derived).
+
+**Sequence feature (ablation).** The generator numbers ids in blocks per deal, so the distance from an id to the deal's other ids is a
+feature. It is reported separately and the headline is WITHOUT it, because real numbering would not be so tidy.
+
+**Deals.** A deal id is repaired only if the row agrees with the candidate deal's profile (counterparty or vendor, commodity, quantity,
+vessel, terminal, a date window) on at least three fields with a margin of one, built from deals seen in at least three rows and with the
+judged row's own contribution removed. A new deal numbered next to an existing one is not evidence and is left alone (tested in the unit and
+daily-batch settings). An established deal id that does not fit the row is NEVER changed: it is flagged with the better deal as a proposal,
+because that is exactly what a planted cost reallocation looks like. Bank movements and the other ERP rows need linked amounts and wait for
+the linkage checkpoint.
+
+**Names.** rapidfuzz `ratio` on normalised names (case, punctuation and legal suffixes removed): accept at 92 with a margin of 8 over the
+runner-up, review from 75, otherwise "not in the master", which is kept as written, flagged and queued as a possible new party. A name is
+never forced onto the nearest master name.
+
+**Frozen before scoring.** All of the thresholds above were fixed in `quality.yaml` before any checkpoint 2 scoring run and pinned by a
+test (`docs/VERIFICATION_LOG.md`). One key, `ids.repair_edit_distance_max` (2), was added after the first scoring run (log row 19): it is
+a new rule, not a retuned number, and the pin test records it as such.
+
+**Documented failure mode: two records, one key, unequal row counts.** When two real records share every field except the id (equal
+lots of one deal, equal invoice lines) and one has more rows than the other, the majority id is the wrong record's, and the cleaner repairs
+the smaller record's id, or fills a blank id from the other record. On the first seed this produced five wrong or false id repairs
+(listed one by one in the evaluation output, `wrong_or_false_id_repairs`). The stated probability is high (0.98) because the model assumes
+independent corruption, so these are not caught by the threshold. Nothing was tuned to remove them. The way out is evidence from another
+table (linkage), not a different number.
+
+**What cannot be recovered.** A corrupted bank transaction id or a single-row ERP document number has no other row that names the id, so it
+is undetectable without the sequence feature. A collision between two clean records identical on every other column is unrecoverable: a
+tie sent to review counts as correct and an automatic repair counts as an error.
+
+**Limits.** The probabilities are calibrated against my generator's corruption rates (the checks are in the evaluation, not fitted to it).
+The profile evidence (one commodity per deal, freight quantity equal to a lot quantity, one vessel per lot) is how my generator builds
+deals; real data would offer less or different evidence. The master name list is the generator's vocabulary, 30 counterparties and 20
+vendors with similar pairs on purpose; real master data is messier. Name results on engine data are weak evidence; the 60-name test with 5%
+withheld is the headline for missing-from-master behaviour.
+
+### Checkpoint 2 results
+
+Five seeds (20260101, 11, 12, 13, 14), default 14-day baseline plus 21 history days, **scans off** (they do not affect ids, deals or
+names), headline WITHOUT the sequence feature. Every figure is a minimum to maximum across seeds; per-seed values are in
+`reports/finance/quality_summary_cp2.json`. Shares are of damaged ids.
+
+Damaged ids, three ways (realistic_rates):
+
+| Id column | Exact repair | Queued, correct candidate ranked first | Queued, tied (truth among the unranked candidates) | Queued, truth not offered | Not detected |
+|---|---|---|---|---|---|
+| voyage_id | 82% to 91% | 1% to 4% | 0% to 1% | 1% to 7% | 5% to 8% |
+| trade_id | 23% to 40% | 0% to 1% | 3% to 7% | 9% to 26% | 39% to 51% |
+| invoice_no | 22% to 38% | 0% to 6% | 7% to 11% | 13% to 29% | 27% to 52% |
+| document_no (ERP) | 15% to 18% | 0% | 3% to 8% | 24% to 34% | 45% to 54% |
+| bank_txn_id | 0% | 0% | 0% | 0% | 100% |
+| all recoverable | 38% to 41% | 0% to 2% | 3% to 5% | 12% to 18% | 38% to 43% |
+
+A repair that was wrong (not in the columns above): 0% to 4% of damaged ids by column, 0% to 1% overall. The stress profile
+(sample_rates) gives exact repair 35% to 37% overall, with voyages 78% to 87% and ERP documents 11% to 20%.
+
+- **Why queued-with-the-right-candidate is so small.** A tie has no ranking: its queue item names no proposal and lists the rivals, and the
+  truth is among them for 3% to 5% of damaged ids. The "truth not offered" share (12% to 18%) is items queued with nothing to offer: a blank
+  id with no donor (`id_missing`), or a tie whose rivals do not include the true id because the damaged row's own id was lost.
+- **Sequence feature (ablation, realistic_rates).** At the frozen thresholds it repairs nothing more (a tie with the sequence factor reaches
+  0.89, below the 0.90 auto-accept): exact repair is unchanged (38% to 41%), and the effect is to rank the right candidate first in the queue:
+  3% to 5% of all damaged ids (0% to 2% without it), up to 5% to 11% for invoice numbers.
+- **Deals (exact repair of damaged deal ids).** Trades 54% to 60%, terminal events 61% to 73%, invoices 39% to 45%; ERP and bank 0% to 2%
+  (they wait for linkage). False deal repairs on undamaged cells: 0 to 1 per seed (realistic), 0 to 3 (stress).
+- **Names.** 0 wrong acceptances in every seed and both profiles. Of the damaged names, 67% to 74% are repaired and 26% to 33% go to review:
+  142 to 170 queue items over the 35 loaded days, **4.1 to 4.9 per drop day** (realistic), 3.9 to 4.4 (stress). The days include the 21
+  history days, so this is the volume of a first load; a later daily batch brings only its own names.
+- **Calibration.** Repairs stated at 0.95 to 0.98: 511 of 525 right (97.3%); stated 0.98 and above: 426 of 432 (98.6%); the stress profile
+  98.0% and 99.4%. The model slightly overstates the lower band and the failure mode below is where the errors are.
+- **Unrecoverable collisions** (two identical clean records): none occurred in these seeds, so that code path is exercised by tests only.
+
+**Stated plainly.**
+- **Bank transaction ids are 0% repaired by design.** One row per movement means no other row names the id, so a corrupted one cannot be
+  detected without the sequence feature, and even with it nothing is auto-repaired.
+- **The sequence feature added nothing at the frozen thresholds.** A tie with the sequence factor reaches 0.89, below the 0.90 auto-accept;
+  exact repair is unchanged and the only effect is queue ranking. Reaching auto-repair would need a new threshold, logged and re-measured.
+- **The unrecoverable-collision path is covered by tests only.** No such case (two clean records identical but for the id) occurred in
+  any of the 15 seed runs, so the scoring rule (a repair is an error, a tie sent to review is correct) has no engine-data evidence.
+- **A steady-state daily review volume is not yet measured.** The names figure above is over the 35 loaded days, a first load including
+  the 21 history days; what a normal later day brings has not been measured.
+
+**Documented failure mode: the group is not one record.** In the realistic headline, 20 of about 957 id repairs were wrong (about 2.1%)
+across the five seeds: 5 on the first seed, 1 to 6 on the others. The stress profile had 27 of about 1,606. None was avoided by a
+threshold, and none was tuned away: the thresholds are frozen. They fall into four patterns, all of which break the one assumption the
+probability model makes, that the rows of a group are one record and only one of them is damaged:
+1. A blank id in a group of two filled from the other row, which belongs to a different, numerically adjacent record (equal lots or
+   equal invoice lines): `TR-100046` for `TR-100078`, `INV-200437` for `INV-200441`.
+2. A majority id that belongs to a neighbouring record when two records share a key and have unequal row counts (and the minority row was
+   undamaged): `TR-102741` changed to `TR-102737`, `JE-703905` to `JE-703904`. These are the false repairs on undamaged cells (0 to 2 per seed).
+3. A donor that is itself damaged: `JE-7036706` repaired to `JE-703607` when the truth is `JE-703670` (two damaged rows in one group).
+4. An id replaced by the deal id, repaired from a sibling line of the same deal: `DL-1029` to `TR-100674` (truth `TR-100672`), and a blank
+   reversal given the wrong `-REV` partner.
+The stated probability of these is 0.98 because the model cannot see the problem, so they are not rarer in the high band. Evidence from
+another table (linkage) is the way to catch them; a different number would not.

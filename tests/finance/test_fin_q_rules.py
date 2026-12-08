@@ -210,8 +210,10 @@ def test_account_currency_mismatch_is_settled_by_the_counterpartys_billing_curre
     rules.rule_account_currency(c)
     df = c.std["bank_statements"]
     assert (df.at[12, "account"], df.at[12, "currency"]) == ("EUR-OPER", "EUR")
-    assert (df.at[13, "account"], df.at[13, "currency"]) == ("EUR-OPER", "EUR")
-    assert (df.at[14, "account"], df.at[14, "currency"]) == ("USD-OPER", "EUR") and [q["kind"] for q in queue.rows] == ["account_currency"]
+    assert (df.at[13, "account"], df.at[13, "currency"]) == ("EUR-OPER", "USD")      # the currency column is flagged, never rewritten
+    assert (df.at[14, "account"], df.at[14, "currency"]) == ("USD-OPER", "EUR")
+    assert [(q["kind"], q["field"], q["proposed"]) for q in queue.rows] == [("account_currency", "currency", "EUR"),
+                                                                          ("account_currency", "account", "")]
 
 
 def test_no_rule_changes_a_clean_world_row():

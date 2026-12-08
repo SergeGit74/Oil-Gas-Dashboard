@@ -49,3 +49,14 @@ def ctx_for(tables: dict, cfg=None):
 
 def rules_of(ledger: Ledger, name: str) -> list:
     return [r for r in ledger.rows if r["rule"] == name]
+
+
+def std_for(tables: dict, cfg=None):
+    """S1 only, for every table: (std dict, ledger, queue). `tables` maps a table name to raw rows."""
+    c, ledger, queue = ctx_for(tables, cfg)
+    return c.std, ledger, queue
+
+
+def raw_hashes(tables: dict) -> dict:
+    """Hash of each raw frame, to prove the raw layer is not touched by a later stage."""
+    return {t: int(pd.util.hash_pandas_object(raw_frame(t, rows).astype(str), index=False).sum()) for t, rows in tables.items()}

@@ -343,7 +343,10 @@ def rule_account_currency(c: Ctx) -> None:
         if billing == ccy and ccy in account_of:
             c.set("bank_statements", idx, "account", account_of[ccy], "rule.account_ccy", c.conf["account_currency"], ev)
         elif billing == acct_ccy:
-            c.set("bank_statements", idx, "currency", acct_ccy, "rule.account_ccy", c.conf["account_currency"], ev)
+            # the currency column says what the amount IS; changing it changes its meaning, so it is never changed automatically
+            c.flag("bank_statements", idx, "currency", "rule.account_ccy", 0.0, ev, acct_ccy, "account_currency",
+                   "the counterparty bills in the account's currency, not the line's: the currency column is the suspect",
+                   abs(float(df.at[idx, "amount"] or 0)))
         else:
             c.flag("bank_statements", idx, "account", "rule.account_ccy", 0.0, ev, None, "account_currency",
                    "account and currency disagree and the counterparty's billing currency does not settle it",

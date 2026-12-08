@@ -70,8 +70,14 @@ def test_name_variants_stay_recognisable_and_never_become_another_known_name():
             kinds.add(kind)
             assert new != n
             assert difflib.SequenceMatcher(None, n.lower(), new.lower()).ratio() >= 0.55, (n, new, kind)
-            assert new not in names
     assert len(kinds) >= 6
+    # through the operator: a variant is never another entity's exact name, even where two names differ by one letter
+    rows = [{"counterparty": n, "_uid": f"u{i}-{j}", "_rec": DAY, "_deal": "", "_kind": "base"}
+            for i, n in enumerate(names) for j in range(40)]
+    raw = {"bank_statements": rows}
+    log = mess.apply_mess(raw, only({"name_variant": 1.0}), 3, DAY)
+    changed = [e["corrupted"] for e in log.rows if e["operator"] == "name_variant"]
+    assert len(changed) > 0.9 * len(rows) and not set(changed) & set(names)
 
 
 def test_missing_id_blanks_every_eligible_cell_and_logs_each_once():
