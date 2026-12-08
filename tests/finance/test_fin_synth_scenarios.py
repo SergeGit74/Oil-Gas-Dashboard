@@ -16,10 +16,11 @@ Q = 120000.0
 def term():
     spec = load_spec(overrides={"daily_rows": 120}, use_env=False).without_defects()
     w = World(spec, 3, START)
-    (idx, kind, ordinal), *_ = w.deals_created(START)
+    created = sc.term_timeline(spec, START)["created"]
+    (idx, kind, ordinal), *_ = w.deals_created(created)
     assert kind == "TERM"
-    deal = w.deal_rows(idx, START, kind, ordinal)
-    peer = w.deal_rows(idx + 1, START, "PEER", 0)
+    deal = w.deal_rows(idx, created, kind, ordinal)
+    peer = w.deal_rows(idx + 1, created, "PEER", 0)
     return w, spec, deal, peer
 
 
@@ -29,7 +30,8 @@ def amounts(deal, table, pred):
 
 def test_the_deal_ids_and_peer(term):
     w, _, deal, peer = term
-    assert deal.deal_id == deal_id_for(w.deals_created(START)[0][0]) and peer.deal_id != deal.deal_id
+    created = sc.term_timeline(term[1], START)["created"]
+    assert deal.deal_id == deal_id_for(w.deals_created(created)[0][0]) and peer.deal_id != deal.deal_id
 
 
 def test_entry_netback_is_14_per_tonne(term):
@@ -127,7 +129,37 @@ def test_no_random_defects_touch_the_scenario_deal_even_with_defects_on():
     spec = load_spec(overrides={"daily_rows": 120, "profiles": {"realistic_rates": {"anomaly": {
         "invoice_rate": 1.0, "invoice_amount": 0.0}}}}, use_env=False)
     w = World(spec, 3, START)
-    idx, kind, ordinal = w.deals_created(START)[0]
-    deal = w.deal_rows(idx, START, kind, ordinal)
+    created = sc.term_timeline(spec, START)["created"]
+    idx, kind, ordinal = w.deals_created(created)[0]
+    assert kind == "TERM"
+    deal = w.deal_rows(idx, created, kind, ordinal)
     assert deal.anomalies == []
     assert all(r["rate"] == r["contract_rate"] for r in deal.tables["invoice_settlement"])
+
+
+# ---- weekday adjustment ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("offset", range(14))
+def test_the_term_dates_are_business_days_in_order_and_inside_the_baseline_whatever_weekday_it_starts_on(offset):
+    spec = load_spec(use_env=False)
+    start = dt.date(2026, 9, 1) + dt.timedelta(days=offset)                 # every weekday of two weeks
+    assert sc.term_fits(spec, start) == []
+    tl = sc.term_timeline(spec, start)
+    assert tl["created"].weekday() < 5
+    assert tl["freight_invoice"] < tl["freight_payment"] < tl["demurrage_invoice"] <= tl["reallocation"]
+    assert tl["created"] >= start - dt.timedelta(days=spec.warmup_days)
+
+
+def test_the_scenario_deal_has_no_weekend_accounting_or_payment_rows(term):
+    _, _, deal, _ = term
+    for table, col in (("erp_accounting", "posting_date"), ("invoice_settlement", "invoice_date"), ("bank_statements", "value_date")):
+        weekend = [r[col] for r in deal.tables[table] if r[col].weekday() >= 5]
+        assert weekend == [], (table, weekend)
+    assert all(r["trade_date"].weekday() < 5 for r in deal.tables["ctrm_etrm_trades"])
+    assert all(r["_rec"].weekday() < 5 for r in deal.tables["erp_accounting"] + deal.tables["invoice_settlement"])
+
+
+def test_a_term_that_starts_before_the_warm_up_is_refused():
+    spec = load_spec(overrides={"baseline": {"warmup_days": 3}}, use_env=False)
+    with pytest.raises(ValueError, match="before the warm-up"):
+        World(spec, 3, START)

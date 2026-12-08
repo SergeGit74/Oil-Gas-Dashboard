@@ -129,6 +129,10 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
     tot = sc.term_totals(spec) if is_term else None
     anomalies_on = not is_term
 
+    def at_work(day: dt.date, table: str) -> dt.date:
+        """A random weekday-weighted day for ordinary deals; for the scenario deal the next business day (it is not random)."""
+        return sc.business_day(day) if is_term else place(rng, spec, day, table)
+
     # ---------- plan (all draws in a fixed order) ----------
     commodity = _wchoice(rng, dcfg["commodity_weights"])
     others = [c for c in ctx.counterparties if c != ctx.related]
@@ -150,9 +154,9 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
     q = dcfg["lot_quantity_mt"]
     qty = [int(min(q["max"], max(q["min"], round(float(rng.lognormal(np.log(q["median"]), q["sigma"])) / q["round_to"]) *
                                   q["round_to"]))) for _ in range(n_lots)]
-    bl = [created + dt.timedelta(days=_i(rng, *dcfg["bl_lag_days"]))]
+    bl = [place(rng, spec, created + dt.timedelta(days=_i(rng, *dcfg["bl_lag_days"])), "terminal")]
     for _ in range(1, n_lots):
-        bl.append(bl[-1] + dt.timedelta(days=_i(rng, *dcfg["lot_spacing_days"])))
+        bl.append(place(rng, spec, bl[-1] + dt.timedelta(days=_i(rng, *dcfg["lot_spacing_days"])), "terminal"))
     basis_buy, basis_sell = _wchoice(rng, dcfg["basis_weights"]), _wchoice(rng, dcfg["basis_weights"])
     prem_b = r2(rng.normal(dcfg["premium_usd_mt"]["mean"], dcfg["premium_usd_mt"]["sd"]))
     netback = r2(rng.normal(dcfg["entry_netback_usd_mt"]["mean"], dcfg["entry_netback_usd_mt"]["sd"]))
@@ -231,6 +235,7 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
                 w = (win[1] + dt.timedelta(days=1), win[1] + dt.timedelta(days=_i(rng, *dcfg["open_window_extra_days"])))
             final = r2(mk.window_average(bench, bl[i], w) + prem_side) if floating else prov
             fdate = (w[1] + dt.timedelta(days=_i(rng, *lcfg["final_pricing_lag_after_window"]))) if floating else None
+            fdate = sc.business_day(fdate) if (is_term and fdate) else fdate
             lot[side] = {"basis": basis, "prov": prov, "final": final, "window": w if floating else (created, created),
                          "fdate": fdate, "floating": floating, "market_ref": prov, "off": False}
         lots.append(lot)
@@ -344,12 +349,12 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
     for lot in lots:
         s = lot["sell"]
         d0 = lot["bl"] + dt.timedelta(days=_i(rng, *lcfg["accrual_lag_after_bl"]))
-        d0 = d0 if is_term else place(rng, spec, d0, "erp")
+        d0 = at_work(d0, "erp")
         r = erp(d0, "Revenue", "Revenue", lot["qty"] * s["prov"], "C", "USD", cc=cc_rev)
         r["vendor_customer"] = customer
         if s["floating"] and s["final"] != s["prov"]:
             adj = lot["qty"] * (s["final"] - s["prov"])
-            r2_ = erp(s["fdate"] if is_term else place(rng, spec, s["fdate"], "erp"), "Revenue", "Revenue", abs(adj),
+            r2_ = erp(at_work(s["fdate"], "erp"), "Revenue", "Revenue", abs(adj),
                       "C" if adj > 0 else "D", "USD", cc=cc_rev, tag=":adj")
             r2_["vendor_customer"] = customer
 
@@ -365,13 +370,13 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
 
     for lot in lots:
         d = lot["bl"] + dt.timedelta(days=_i(rng, *lcfg["accrual_lag_after_bl"]))
-        accrue("Freight", lot["no"], d if is_term else place(rng, spec, d, "erp"), lot["qty"] * fr_est, "Freight accrual")
+        accrue("Freight", lot["no"], at_work(d, "erp"), lot["qty"] * fr_est, "Freight accrual")
         if hours[lot["no"]] > laytime and not is_term:
             dem_est = (hours[lot["no"]] - laytime) / 24 * dem_rate
             dd = events[lot["no"]]["complete"].date()
             accrue("Demurrage", lot["no"], place(rng, spec, dd, "erp"), dem_est, "Demurrage accrual")
     d = lots[0]["bl"] + ONE
-    accrue("Storage", -1, d if is_term else place(rng, spec, d, "erp"), est_storage, "Storage")
+    accrue("Storage", -1, at_work(d, "erp"), est_storage, "Storage")
 
     # ---------- invoices ----------
     headers = []   # dicts: no, service, vendor, date, rec, lines, status, ...
@@ -406,31 +411,35 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
         lag = _i(rng, *lcfg["late_invoice"]["days"]) if late else _i(rng, *lcfg["invoice_lag_after_completion"])
         return place(rng, spec, base_after + dt.timedelta(days=lag), "invoices")
 
-    def line_anomaly(qty_, rate_, deal_idx_ok=True):
-        """Roll the per-line anomaly. Returns (rate, anomaly dict or None, deal_override, period_shift)."""
+    def line_anomaly(rate_):
+        """Roll the per-line anomalies. Each type is its own independent draw, so one line can carry several (the sample files
+        have the rate off contract in 60% of lines and the amount off quantity x rate in 98%, mostly together).
+        Returns (invoiced rate, [anomaly dicts], deal override or None, period shift)."""
         if not anomalies_on:
-            return rate_, None, None, False
-        u = rng.random()
-        r_rate, r_amt = spec.anomaly_rate("invoice_rate"), spec.anomaly_rate("invoice_amount")
-        r_wd, r_wp = spec.anomaly_rate("wrong_deal"), spec.anomaly_rate("wrong_period")
-        sign = 1 if rng.random() < 0.5 else -1
+            return rate_, [], None, False
+        u = [rng.random() for _ in range(4)]                       # rate, amount, wrong deal, wrong period
+        sign_r, sign_a = (1 if rng.random() < 0.5 else -1), (1 if rng.random() < 0.5 else -1)
         mag_rate, mag_amt = _u(rng, 0.10, 0.40), _u(rng, 0.03, 0.25)
         wrong_idx = idx - 1 - _i(rng, 0, 3)
-        if u < r_rate:
-            return round(rate_ * (1 + sign * mag_rate), 4), {"type": "invoice_rate_vs_contract"}, None, False
-        if u < r_rate + r_amt:
-            return rate_, {"type": "invoice_amount_vs_qty_rate", "factor": 1 + sign * mag_amt}, None, False
-        if u < r_rate + r_amt + r_wd and wrong_idx >= 0:
-            return rate_, {"type": "wrong_deal", "expected": deal_id}, deal_id_for(wrong_idx), False
-        if u < r_rate + r_amt + r_wd + r_wp:
-            return rate_, {"type": "wrong_period"}, None, True
-        return rate_, None, None, False
+        ans, rate2, deal_o, shift = [], rate_, None, False
+        if u[0] < spec.anomaly_rate("invoice_rate"):
+            rate2 = round(rate_ * (1 + sign_r * mag_rate), 4)
+            ans.append({"type": "invoice_rate_vs_contract"})
+        if u[1] < spec.anomaly_rate("invoice_amount"):
+            ans.append({"type": "invoice_amount_vs_qty_rate", "factor": 1 + sign_a * mag_amt})
+        if u[2] < spec.anomaly_rate("wrong_deal") and wrong_idx >= 0:
+            deal_o = deal_id_for(wrong_idx)
+            ans.append({"type": "wrong_deal", "expected": deal_id})
+        if u[3] < spec.anomaly_rate("wrong_period"):
+            shift = True
+            ans.append({"type": "wrong_period"})
+        return rate2, ans, deal_o, shift
 
     def make_lines(service, specs_):
         built = []
         for qty_, rate_, lot_no in specs_:
-            rate2, an, deal_o, shift = line_anomaly(qty_, rate_)
-            built.append((qty_, rate2, rate_, lot_no, deal_o, {"an": an, "shift": shift}))
+            rate2, ans, deal_o, shift = line_anomaly(rate_)
+            built.append((qty_, rate2, rate_, lot_no, deal_o, {"ans": ans, "shift": shift}))
         return built
 
     freight_header = None
@@ -463,7 +472,7 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
         d_inv = freight_header["date"] + dt.timedelta(days=_i(rng, 1, 3))
         specs_ = [(x["row"]["quantity"], round(x["row"]["rate"] * (1 + _u(rng, -0.005, 0.005)), 4), x["row"]["contract_rate"],
                    x["lot"]) for x in freight_header["lines"]]
-        dup = header("Freight", [(q_, r_, c0, lot_no, None, {"an": None, "shift": False}) for q_, r_, c0, lot_no in specs_],
+        dup = header("Freight", [(q_, r_, c0, lot_no, None, {"ans": [], "shift": False}) for q_, r_, c0, lot_no in specs_],
                      d_inv, arrival(d_inv), tag=":dup")
         out.anomalies.append({"type": "duplicate_invoice", "deal_id": deal_id, "scenario": "DUP-0001" if dup_forced else "",
                               "uids": [x["row"]["_uid"] for x in dup["lines"]], "size_usd": dup["total"],
@@ -478,26 +487,30 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
     # apply planted line anomalies to the invoice rows, record truth, route to ERP below
     for h in headers:
         for ln in h["lines"]:
-            info = ln["anomaly"] if isinstance(ln["anomaly"], dict) else None
-            an = info["an"] if info else None
+            info = ln["anomaly"]
+            ans = info["ans"]
             row = ln["row"]
             qty_, rate_ = row["quantity"], row["rate"]
-            if an and an["type"] == "invoice_amount_vs_qty_rate":
-                row["amount_usd"] = r2(qty_ * rate_ * an["factor"])
-                ln["amount"] = row["amount_usd"]
-            if an:
-                clean_amt = r2(qty_ * row["contract_rate"])
-                size = r2(row["amount_usd"] - clean_amt) if an["type"] != "wrong_period" else r2(row["amount_usd"])
-                if an["type"] == "wrong_deal":
+            invoiced = r2(qty_ * rate_)                       # what quantity x invoiced rate gives, before any amount error
+            for an in ans:
+                if an["type"] == "invoice_amount_vs_qty_rate":
+                    row["amount_usd"] = r2(qty_ * rate_ * an["factor"])
+                    ln["amount"] = row["amount_usd"]
+            for an in ans:
+                if an["type"] == "invoice_rate_vs_contract":
+                    size = r2(qty_ * (rate_ - row["contract_rate"]))
+                elif an["type"] == "invoice_amount_vs_qty_rate":
+                    size = r2(row["amount_usd"] - invoiced)
+                else:
                     size = r2(row["amount_usd"])
                 out.anomalies.append({"type": an["type"], "deal_id": row["deal_id"], "scenario": "", "uids": [row["_uid"]],
                                       "size_usd": size,
                                       "detail": f"{h['no']} line {row['invoice_line']} {h['service']}" +
                                                 (f"; expected deal {deal_id}" if an["type"] == "wrong_deal" else "")})
-                if rng.random() < spec.anomaly_rate("dispute_given_rate_or_amount") and an["type"] in (
-                        "invoice_rate_vs_contract", "invoice_amount_vs_qty_rate"):
-                    h["disputed"] = True
-            ln["shift"] = bool(info and info["shift"])
+            if any(a["type"] in ("invoice_rate_vs_contract", "invoice_amount_vs_qty_rate") for a in ans) and \
+                    rng.random() < spec.anomaly_rate("dispute_given_rate_or_amount"):
+                h["disputed"] = True
+            ln["shift"] = bool(info["shift"])
         h["total"] = r2(sum(x["amount"] for x in h["lines"]))
         if not is_term and not h["disputed"] and rng.random() < float(lcfg["dispute_share"]):
             h["disputed"] = True
@@ -555,15 +568,13 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
             lag = _i(rng, *lcfg["slow_payment"]["days"]) if slow else _i(rng, *lcfg["payment_lag"])
             if fixed_pay and any(h["service"] == "Freight" for h in unit):
                 pay = fixed_pay
-            elif is_term:
-                pay = base + dt.timedelta(days=lag)
             else:
-                pay = place(rng, spec, base + dt.timedelta(days=lag), "bank")
+                pay = at_work(base + dt.timedelta(days=lag), "bank")
             split = (not is_term) and rng.random() < float(lcfg["partial_payment_share"])
             shares = [0.6, 0.4] if split else [1.0]
             c_ = unit[0]["ccy"]
             tot_foreign = sum(ln["foreign"] for h in unit for ln in h["lines"])
-            stmt_lag = _i(rng, *lcfg["bank_statement_lag"])
+            stmt_lag = _i(rng, *lcfg["bank_statement_lag"]) * (not is_term)    # the scenario's statements arrive the same day
             paid_done = None
             first = r2(tot_foreign * shares[0])
             amounts = [first, r2(tot_foreign - first)] if split else [r2(tot_foreign)]
@@ -590,13 +601,13 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
             lag_cfg = lcfg["purchase_payment_lag"] if side == "buy" else lcfg["receipt_lag"]
             lagr = _i(rng, 1, 2) if is_term else _i(rng, *lag_cfg)
             day = known + dt.timedelta(days=lagr)
-            day = day if is_term else place(rng, spec, day, "bank")
+            day = at_work(day, "bank")
             total = lot["qty"] * s["final"]
             split = (side == "sell") and (not is_term) and rng.random() < 0.2
             parts = [total * 0.7, total - r2(total * 0.7)] if split else [total]
             for n, part in enumerate(parts):
                 d2 = day if n == 0 else place(rng, spec, day + dt.timedelta(days=_i(rng, 3, 8)), "bank")
-                brow = bank(d2, _i(rng, *lcfg["bank_statement_lag"]), "USD", part, drcr, cp, ref)
+                brow = bank(d2, _i(rng, *lcfg["bank_statement_lag"]) * (not is_term), "USD", part, drcr, cp, ref)
                 receipts.append(brow["_rec"])
 
     # ---------- claims ----------

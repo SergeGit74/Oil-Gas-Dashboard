@@ -68,7 +68,7 @@ def test_term_configuration_is_internally_consistent():
     assert t["q_total"] == 120000 and t["entry_netback_usd_mt"] == 14.0 and t["final_netback_usd_mt"] == pytest.approx(6.0)
     assert sum(sc.term_planted(s).values()) == pytest.approx(-8.0)
     tl = sc.term_timeline(s, START)
-    assert tl["created"] == START and len(tl["bl"]) == 4
+    assert tl["created"] == START - dt.timedelta(days=7) and len(tl["bl"]) == 4
     last_day = START + dt.timedelta(days=13)
     assert all(tl[k] <= last_day for k in ("freight_invoice", "freight_payment", "demurrage_invoice", "reallocation"))
     assert tl["freight_invoice"] < tl["freight_payment"] < tl["demurrage_invoice"] + dt.timedelta(days=1)

@@ -20,7 +20,7 @@ PATH_LENGTH = 1200  # business days drawn per benchmark; a prefix of a longer pa
 class Market:
     def __init__(self, spec, seed: int, baseline_start: dt.date, series_start: dt.date | None = None):
         self.spec, self.seed, self.start = spec, seed, baseline_start
-        self.series_start = series_start or baseline_start
+        self.series_start = series_start or baseline_start - dt.timedelta(days=spec.warmup_days)
         cfg = ma.assumptions()
         self.rule = cfg["pricing_period_rule"]
         end = baseline_start + dt.timedelta(days=int(spec["market_horizon_days"]))

@@ -156,7 +156,7 @@ profiles:
 # construction (amounts are chosen so rates keep at most four decimals).
 scenarios:
   TERM-0001:
-    start_offset_days: 0
+    start_offset_days: -7               # trade date, from the baseline start; rolled to a business day (inside the warm-up)
     commodity: Diesel 10ppm
     laytime_hours: 24
     lots: 4
@@ -177,7 +177,7 @@ scenarios:
       freight_provisional_to_actual: -1.5
       late_demurrage: -2.2
       cost_reallocation: -0.5
-    day_offsets:                        # days after the baseline start; all inside a 14-day baseline
+    day_offsets:                        # days after the trade date, then rolled to business days; all inside the baseline
       freight_invoice: 11
       freight_payment: 12
       demurrage_invoice: 13

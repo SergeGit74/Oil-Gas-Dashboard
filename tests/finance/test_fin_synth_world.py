@@ -210,3 +210,51 @@ def test_voyage_ids_belong_to_exactly_one_deal(clean_world):
         for r in d.tables["terminal_events"]:
             assert owner.setdefault(r["voyage_id"], r["deal_id"]) == r["deal_id"], r["voyage_id"]
     assert any(k for k, _ in deals if k == "TERM")                                 # the 4-lot scenario deal is in the set
+
+
+def test_sample_rates_profile_reaches_the_observed_invoice_anomaly_rates():
+    """Regression: rate and amount anomalies used to share one roll, so 60% rate left at most 40% for amount (98% configured)."""
+    spec = load_spec(overrides={"profile": "sample_rates", "daily_rows": 300}, use_env=False)
+    w = World(spec, 8, START)
+    lines = rate = amount = both = 0
+    d = w.world_start
+    while d <= START:
+        for idx, kind, ordinal in w.deals_created(d):
+            if kind != "NORMAL":
+                continue
+            deal = w.deal_rows(idx, d, kind, ordinal)
+            by = {}
+            for a in deal.anomalies:
+                for u in a["uids"]:
+                    by.setdefault(u, set()).add(a["type"])
+            for r in deal.tables["invoice_settlement"]:
+                if r["_kind"] != "base" or ":dup" in r["_uid"]:
+                    continue
+                lines += 1
+                t = by.get(r["_uid"], set())
+                rate += "invoice_rate_vs_contract" in t
+                amount += "invoice_amount_vs_qty_rate" in t
+                both += {"invoice_rate_vs_contract", "invoice_amount_vs_qty_rate"} <= t
+        d += dt.timedelta(days=1)
+    assert lines > 250
+    assert rate / lines == pytest.approx(0.60, abs=0.07) and amount / lines == pytest.approx(0.98, abs=0.04)
+    assert both / lines > 0.5                                            # mostly together, as in the sample files
+
+
+def test_the_terminal_weekday_multiplier_is_applied_to_bill_of_lading_dates():
+    """Regression: weekday_multipliers.terminal was configured but never used (observed weekend/weekday ratio 1.0)."""
+    spec = load_spec(overrides={"daily_rows": 400}, use_env=False).without_defects()
+    w = World(spec, 4, START)
+    per_wd = Counter()
+    d = w.world_start
+    for _ in range(120):
+        for idx, kind, ordinal in w.deals_created(d):
+            if kind == "NORMAL":
+                for lot_day in {r["event_time"].date() for r in w.deal_rows(idx, d, kind, ordinal).tables["terminal_events"]
+                                if r["event"] == "Arrival"}:
+                    per_wd[lot_day.weekday()] += 1
+        d += dt.timedelta(days=1)
+    mult = spec.weekday("terminal")
+    expected = (mult[5] + mult[6]) / 2 / (sum(mult[:5]) / 5)
+    observed = ((per_wd[5] + per_wd[6]) / 2) / (sum(per_wd[k] for k in range(5)) / 5)
+    assert observed == pytest.approx(expected, abs=0.15) and observed < 0.9

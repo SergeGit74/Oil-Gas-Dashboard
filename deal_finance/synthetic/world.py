@@ -14,6 +14,7 @@ import numpy as np
 
 from deal_finance.assumptions import market_assumptions as ma
 from deal_finance.synthetic import lifecycle as lc
+from deal_finance.synthetic import scenarios as sc
 from deal_finance.synthetic.market import Market
 
 PRICE_TABLE = "price_feeds"
@@ -37,8 +38,14 @@ class World:
     def __init__(self, spec, seed: int, baseline_start: dt.date, events_only_days=None):
         self.spec, self.seed, self.start = spec, seed, baseline_start
         self.world_start = baseline_start - dt.timedelta(days=spec.warmup_days)   # first day a deal can be created
+        if "TERM-0001" in spec["scenarios"] and spec.baseline_days >= 2:
+            problems = sc.term_fits(spec, baseline_start, inside_baseline=False)
+            if problems:
+                raise ValueError("; ".join(problems))
         for name, cfg in spec["scenarios"].items():
-            offset = int(cfg.get("day_offset", cfg.get("start_offset_days", 0)))
+            if name == "TERM-0001":
+                continue
+            offset = int(cfg["day_offset"])
             if baseline_start + dt.timedelta(days=offset) < self.world_start:
                 raise ValueError(f"scenario {name} is dated {-offset} days before the baseline, "
                                  f"outside the {spec.warmup_days}-day warm-up")
@@ -88,7 +95,7 @@ class World:
         if day in self._counts:
             return self._counts[day]
         term = int("TERM-0001" in self.spec["scenarios"] and self.spec.baseline_days >= 2
-                   and day == self.start + dt.timedelta(days=int(self.spec["scenarios"]["TERM-0001"]["start_offset_days"])))
+                   and day == sc.term_timeline(self.spec, self.start)["created"])
         normal = 0
         if day not in self.events_only:
             rng = lc.rng_for(self.seed, "count", day.isoformat())
@@ -245,7 +252,7 @@ def calibrated_deals_per_day(spec, seed: int) -> float:
     if key in _CAL_CACHE:
         return _CAL_CACHE[key]
     start = dt.date(2026, 1, 5)
-    market = Market(spec, seed, start, start)
+    market = Market(spec, seed, start)
     ctx = lc.Ctx(spec, seed, market, start)
     rows = [sum(len(r) for r in lc.build_deal(ctx, 900000 + i, start + dt.timedelta(days=i % 7)).tables.values())
             for i in range(30)]
