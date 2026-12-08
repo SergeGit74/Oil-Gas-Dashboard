@@ -87,7 +87,10 @@ accidental use and is not a security boundary.
 
 ### Scenarios
 `TERM-0001` (a four-lot term contract, entry netback 14.0 USD/t, final 6.0, planted components: pricing period -3.0, FX -0.8,
-provisional-to-actual freight -1.5, late demurrage -2.2, cost reallocation -0.5; all inside the baseline). `DUP-0001` (a
+provisional-to-actual freight -1.5, late demurrage -2.2, cost reallocation -0.5; all inside the baseline). Its trade date and every
+invoice, payment, ERP and reallocation date fall on business days (rolled forward, order kept); ships and terminal events are not
+adjusted. It starts 7 days before the baseline so that, after rolling, it still finishes inside a 14-day baseline whatever weekday the
+baseline starts on (tested for 14 start dates). `DUP-0001` (a
 duplicated freight invoice), `REALLOC-0001` (a net-zero reallocation between two deals), `SCAN-0001` (an invoice present only as
 a scan). Their offsets are in `synth_spec.yaml`; scenarios that start before the baseline need a warm-up at least as long.
 
