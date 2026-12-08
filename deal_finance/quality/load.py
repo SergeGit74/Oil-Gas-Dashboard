@@ -20,8 +20,9 @@ LINEAGE = ("source_system", "source_filename", "source_row", "source_id", "row_k
            "is_synthetic")
 
 
-def list_drops(root) -> list:
-    """[(date, kind, folder)] oldest first: history, baseline and batch drops under the synth folder."""
+def list_drops(root, days: tuple | None = None) -> list:
+    """[(date, kind, folder)] oldest first: history, baseline and batch drops under the synth folder.
+    `days=(first, last)` keeps only the drops dated within that closed range (a bounded window)."""
     out = []
     for name in DROP_FOLDERS:
         base = Path(root) / name
@@ -29,24 +30,27 @@ def list_drops(root) -> list:
             for d in sorted(p for p in base.iterdir() if p.is_dir()):
                 kind = {"history": "history", "baseline": "baseline", "batches": "batch"}[name]
                 out.append((dt.date.fromisoformat(d.name), kind, d))
+    if days is not None:
+        out = [t for t in out if days[0] <= t[0] <= days[1]]
     return sorted(out, key=lambda t: t[0])
 
 
-def raw_checksum(root) -> str:
+def raw_checksum(root, days: tuple | None = None) -> str:
     """One hash over every raw file (CSVs and scans) under the drop folders: equal before and after a run proves
     nothing was touched."""
     h = hashlib.sha256()
-    for _, _, folder in list_drops(root):
+    for _, _, folder in list_drops(root, days):
         for p in sorted(x for x in folder.rglob("*") if x.is_file()):
             h.update(p.relative_to(root).as_posix().encode())
             h.update(p.read_bytes())
     return h.hexdigest()
 
 
-def load_raw(root, ingested_at: str) -> dict:
-    """{table: DataFrame of strings + lineage columns}, rows in drop order then file order."""
+def load_raw(root, ingested_at: str, days: tuple | None = None) -> dict:
+    """{table: DataFrame of strings + lineage columns}, rows in drop order then file order. `days=(first, last)` loads only
+    the drops in that range (the history window plus the day, in a daily run)."""
     rows = {t: [] for t in SOURCE_CONTRACTS}
-    for day, kind, folder in list_drops(root):
+    for day, kind, folder in list_drops(root, days):
         for path in sorted(folder.glob("*.csv")):
             table = classify_file(path.name)
             if table is None:

@@ -98,3 +98,17 @@ names:
   accept_score: 92               # rapidfuzz ratio, 0 to 100, on normalised names
   accept_margin: 8               # best minus runner-up
   review_floor: 75               # between this and accept_score (or with a small margin): review; below: not in the master
+
+# ---- daily run (checkpoint 3a) ----
+# The daily run loads the day's delta plus a bounded history window of earlier drops (read-only context). The window is DERIVED, not
+# chosen: quality/window.py measures, from the standardised data only, how many days one record spans across recorded dates (an invoice
+# from its first row to its "Paid" update, a voyage's events, a trade line's versions, an accrual to its reversal).
+daily:
+  percentile: 99
+  safety_factor: 1.5
+  history_window_days: 42
+  derivation: >
+    Measured on 10 synthetic worlds (seeds 20260101, 11, 12, 13, 14; realistic_rates and sample_rates; scans off; 14-day baseline
+    plus 21 history days). Longest p99 record span 27.53 days (trade lines across their amendments, seed 12, realistic_rates);
+    longest single span 34 days. 27.53 x 1.5 = 41.3, rounded up to 42. The lags come from the synthetic generator's settings
+    (payment lag, slow payment, partial payments, record lags): they say nothing about real payment behaviour.

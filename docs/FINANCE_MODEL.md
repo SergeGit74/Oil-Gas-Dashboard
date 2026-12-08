@@ -118,6 +118,11 @@ linkage and scan extraction follow.
   incomplete; the evaluation therefore also tests names missing from the master list.
 - **Clean-scan OCR is not the headline.** Tesseract reads the clean scans without error (716 of 716 key fields), which shows they are
   legible and nothing more. The OCR numbers that count are on the degraded render set (to come).
+- **Linkage depends on the generator's regularity.** Payments in this generator equal the invoice total in the invoice's currency
+  (exact amounts), arrive after tidy lags (a configured range, with a slow-payment share), have one counterparty per payment, and are
+  split only as 60/40 (invoices) or 70/30 (receipts). There are NO short-pays and NO bank-fee or withholding deductions, and a payment
+  never covers a different amount than the invoices it settles. Real payments are messier, so linkage accuracy measured here
+  (checkpoint 3 onward) is an upper bound for what the same method would do on real data, not an estimate of it.
 - **Everything is measured on data my generator made.** Id blocks, the FX path and the scan layout come from it, so a matcher can look
   better than it would on real data. Headline numbers are reported without the id-sequence feature, on held-out days, and for a second seed.
 
@@ -233,7 +238,8 @@ A repair that was wrong (not in the columns above): 0% to 4% of damaged ids by c
 - **Deals (exact repair of damaged deal ids).** Trades 54% to 60%, terminal events 61% to 73%, invoices 39% to 45%; ERP and bank 0% to 2%
   (they wait for linkage). False deal repairs on undamaged cells: 0 to 1 per seed (realistic), 0 to 3 (stress).
 - **Names.** 0 wrong acceptances in every seed and both profiles. Of the damaged names, 67% to 74% are repaired and 26% to 33% go to review:
-  142 to 170 queue items over the 35 loaded days, **4.1 to 4.9 per drop day** (realistic), 3.9 to 4.4 (stress). The days include the 21
+  142 to 170 queue items over the 35 loaded days, **4.1 to 4.9 per drop day** (realistic; the steady-state daily figure measured in
+  checkpoint 3a is 6.5 and is explained below), 3.9 to 4.4 (stress). The days include the 21
   history days, so this is the volume of a first load; a later daily batch brings only its own names.
 - **Calibration.** Repairs stated at 0.95 to 0.98: 511 of 525 right (97.3%); stated 0.98 and above: 426 of 432 (98.6%); the stress profile
   98.0% and 99.4%. The model slightly overstates the lower band and the failure mode below is where the errors are.
@@ -262,3 +268,56 @@ probability model makes, that the rows of a group are one record and only one of
    reversal given the wrong `-REV` partner.
 The stated probability of these is 0.98 because the model cannot see the problem, so they are not rarer in the high band. Evidence from
 another table (linkage) is the way to catch them; a different number would not.
+
+## Run manifest, daily run and per-deal state (checkpoint 3a)
+
+Code: `deal_finance/quality/manifest.py`, `state.py`, `window.py`; `run_quality(mode="daily", day=D, state_path=...)`; CLI
+`python -m deal_finance.quality --daily YYYY-MM-DD --state <file>`. Settings: `daily:` in `deal_finance/config/quality.yaml`.
+
+**Run manifest.** From Phase 3 on, every stage writes its wall-clock seconds and row counts to the run manifest
+(`run_manifest.json`, also under `summary.manifest`): stage name, seconds, rows in, rows out, ledger rows added, review items added and
+stage facts (drops loaded, whether profiles came from the state table). Stages so far: `s0_load`, `s1_standardise`, `s2_rules`,
+`s3_names`, `s3_ids`, `s3_deals`, and in a daily run `keep_delta` and `update_state`. Every ledger row and review item belongs to exactly
+one stage (tested). Later stages (linkage and on) must wrap themselves the same way.
+
+**Daily run.** It loads only the drops dated within `[day - window, day]` (the checksum covers only those files too, so cost does not
+grow with the history), runs the same stages over the window plus the day, and keeps only the DELTA (rows recorded on `day`): the ledger,
+the review queue, the standardised frames and the raw frames it returns are delta only. Window rows are read-only context (the other rows
+of a record, candidates, duplicates); they are never written out. A daily run cannot see rows recorded after its day, which a full run can.
+
+**Window length.** Derived, not chosen: `quality/window.py` measures from the standardised data how many days one record spans across
+recorded dates (an invoice from its first row to its "Paid" update, a voyage's events, a trade line's amendments, an accrual to its
+reversal), takes the p99, multiplies by a safety factor of 1.5 and rounds up. On 10 worlds (5 seeds, both profiles) the longest p99 was
+27.53 days (trade lines across amendments), the longest single span 34 days, giving **42 days**, stored in config with that derivation.
+**The lags come from the synthetic generator's settings (payment lag, slow payment, partial payments, record lags): they say nothing
+about real payment behaviour.** The test worlds are only 32 to 35 days long, so the derived window covers the whole of them; the
+boundedness of the cost is shown with shorter windows.
+
+**What a window costs, measured on the last day of one world** (same ledger as the full run, in rows): derived window 42 days: 77 of 77;
+21 days: 75; 14 days: 74; 7 days: 73; 3 days: 71. What is lost with a short window is context: id repairs and ties whose other rows are
+older than the window, a scale flag whose group is thinner, a deal repair. Rows loaded and seconds fall with the window (3 days: 641 rows,
+2.4 s; 42 days: 3,796 rows, 8.9 s). On the three last days, which a full run sees with later rows too, the daily ledger agrees with the
+full run on 168 of 169 rows; the one difference is a row that depended on a later day.
+
+**Per-deal state table** (`deal_state.parquet`, in the registry). A deal's profile needs the deal's whole life, which a bounded window
+does not hold, so the profile stage reads a compact table instead: one row per (deal, day, table, field, value) with a count. It is built
+ONLY from standardised values and the ledger (rows whose deal id the ledger flagged as conflicting, unresolved or deferred feed
+nothing), never from the truth or the generator. Updating a day first removes that day's rows, so running a day twice gives the same
+table, and rebuilding from the full history equals the daily-updated table (both tested, on a hand-built case and on a built world). In a
+daily run the history of a profile comes from the table (days before `day`) and only the day's own rows are read from the data.
+
+**Steady-state review volume (measured for the first time).** Real daily runs over the 14 baseline and batch days of 5 seeds
+(realistic_rates, scans off, 70 runs), state table updated day by day: **names review 6.5 items a day on average (1 to 15)**; all review
+items 19 a day (4 to 38): names 6.5, id_missing 3.6, deal 3.4, blank_time 1.7, id_tie 1.4, scale 0.8, negative_hours 0.6, sign 0.4, id 0.3,
+account_currency 0.2. A day carries 113 to 477 rows. This supersedes the earlier 4.1 to 4.9 names items per drop day, which averaged over all 35 loaded
+days of a first load. **Why they differ (checked on two seeds):** the 21 history days carry about 121 to 123 rows a day and the 14
+baseline and batch days about 253 to 260, because the generator's warm-up is thinner. Names items per 100 rows are the same in both
+(2.4 to 2.6 on history, 2.4 to 2.9 on baseline and batch), so the volume follows the row count. A first load averages 4.2 to 4.9 a day;
+the baseline and batch days alone average 5.9 and 7.5 on those two seeds (6.5 over the five-seed daily runs). No row is counted twice:
+the 14 daily runs produced 105 and 83 name items, exactly the full run's items for the same days (105 and 83), with no duplicate
+items in any daily queue. Quote the steady-state figure as items per 100 rows (about 2.4 to 2.9) or per day at 250 rows a day. It is a figure for this generator's rates, not for real data. Seconds per day (5.6 to 16.5) are NOT a
+bounded-cost figure: the 42-day window covers these whole 35-day worlds.
+
+**Limits.** The window holds only what is recent: a link or a duplicate whose counterpart is older than the window is not seen (the
+linkage stage will report it as "outside window", not guess). Id support counts rows only inside the window. The state table keeps
+profiles, not groups, so the id stage has no equivalent for old records. The equivalence figures above are on one world.

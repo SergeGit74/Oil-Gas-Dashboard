@@ -55,24 +55,36 @@ def row_facts(table: str, r) -> dict:
 
 
 class Profiles:
-    def __init__(self, std: dict, cfg: dict):
+    """Deal profiles. Full mode: built from every row in `std`. Daily mode (`state` and `day` given): the history comes from
+    the per-deal state table (rows recorded before `day`) and only the rows recorded ON `day` are read from `std`, so a deal
+    older than the loaded window keeps its profile."""
+
+    def __init__(self, std: dict, cfg: dict, state=None, day=None):
         self.cfg = cfg
         total = Counter()
         tables_of = defaultdict(set)
+        facts = defaultdict(lambda: defaultdict(Counter))
+        daily = state is not None and day is not None
+        if daily:
+            from deal_finance.quality.state import apply_state
+
+            apply_state(state[state["day"] < day], total, tables_of, facts)
         for t, df in std.items():
-            if "deal_id" in df.columns:
-                for d in df.loc[df["dq_use"], "deal_id"]:
-                    if d:
-                        total[d] += 1
-                        tables_of[d].add(t)
+            if "deal_id" not in df.columns or df.empty:
+                continue
+            sub = df[df["dq_use"] & (df["deal_id"] != "")]
+            if daily:
+                sub = sub[sub["recorded_at"] == day]
+            for d in sub["deal_id"]:
+                total[d] += 1
+                tables_of[d].add(t)
+            if t in TABLES:
+                for _, r in sub.iterrows():
+                    for k, v in row_facts(t, r).items():
+                        facts[r["deal_id"]][k][v] += 1
         self.total, self.tables_of = total, tables_of
         self.established = {d for d, n in total.items() if n >= cfg["ids"]["established_min_rows"]}
-        self.p = defaultdict(lambda: defaultdict(Counter))
-        for t in TABLES:
-            df = std[t]
-            for _, r in df[df["dq_use"] & df["deal_id"].isin(self.established)].iterrows():
-                for k, v in row_facts(t, r).items():
-                    self.p[r["deal_id"]][k][v] += 1
+        self.p = {d: facts[d] for d in self.established if d in facts}
 
     def _window(self, deal: str, drop=None):
         days = sorted((self.p[deal].get("date") or Counter()).elements()) if deal in self.p else []
@@ -99,9 +111,9 @@ class Profiles:
         return n, len(facts)
 
 
-def resolve_deals(std: dict, cfg: dict, ledger: Ledger, queue: ReviewQueue) -> dict:
+def resolve_deals(std: dict, cfg: dict, ledger: Ledger, queue: ReviewQueue, state=None, day=None) -> dict:
     dc, ic = cfg["deals"], cfg["ids"]
-    prof = Profiles(std, cfg)
+    prof = Profiles(std, cfg, state, day)
     counts = Counter()
     est = sorted(prof.established)
     for table in TABLES:
