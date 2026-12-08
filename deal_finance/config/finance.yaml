@@ -1,0 +1,16 @@
+# Deal Finance settings. Relative paths resolve against the project root (see deal_finance/settings.py).
+# SYNTHETIC DATA ONLY: nothing here describes a real company or book.
+seed: 20260101                 # FINANCE_SEED overrides at run time (Phase 6)
+paths:
+  source_data_dir: Data        # the six sample files; FINANCE_SOURCE_DATA_DIR in .env overrides
+  synth_dir: data_synth
+  output_dir: outputs/finance
+  mlflow_dir: mlruns
+checks:
+  rowcount_tolerance: 0        # exact by default; a check may pass its own
+  control_total_abs_tolerance: 0.01
+  control_total_rel_tolerance: 0.000001
+metrics_file: metrics.yaml
+market_assumptions_file: market_assumptions.yaml
+vocabulary_file: vocabulary.yaml
+known_houses_file: known_trading_houses.yaml

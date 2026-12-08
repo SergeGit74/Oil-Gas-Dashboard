@@ -206,3 +206,8 @@ outbox/
 # Databases stay out of git, except the reviewed demo snapshot (see scripts/make_demo_snapshot.py)
 *.db
 !demo/demo_store.db
+
+# Deal finance (synthetic data, run outputs, MLflow): never committed
+data_synth/
+outputs/finance/
+mlruns/

@@ -1,0 +1,75 @@
+# Metric registry: each metric is defined once. Code and the dashboard read this file; none may recompute a metric.
+# SYNTHETIC DATA ONLY. Definitions are simplifications; see docs/DOMAIN_ASSUMPTIONS.md (Phase 8).
+metrics:
+  gross_margin:
+    formula: revenue - total_cost
+    unit: USD
+    currency_basis: reporting currency (USD), converted at the rate chosen by fx.rate_choice
+    quantity_basis: not applicable
+    owner: Trading finance (synthetic)
+    version: 1
+    known_disagreement: "Operations counts costs when incurred; accounting counts them when posted."
+    resolution: "Operational view by valid date; the gap is explained by recon_to_gl."
+  margin_per_tonne:
+    formula: gross_margin / quantity_mt
+    unit: USD/MT
+    currency_basis: reporting currency (USD)
+    quantity_basis: loaded tonnes (bill of lading quantity)
+    owner: Trading finance (synthetic)
+    version: 1
+    known_disagreement: "Commercial uses loaded tonnes, accounting uses invoiced tonnes."
+    resolution: "Loaded tonnes, the invoiced figure is shown as a reconciling item."
+  cost_per_tonne:
+    formula: total_cost / quantity_mt
+    unit: USD/MT
+    currency_basis: reporting currency (USD)
+    quantity_basis: loaded tonnes (bill of lading quantity)
+    owner: Trading finance (synthetic)
+    version: 1
+    known_disagreement: "Shared costs can be spread by volume or by days."
+    resolution: "Always shown with its allocation basis version."
+  provisional_pnl:
+    formula: gross_margin using provisional prices and provisional cost lines
+    unit: USD
+    currency_basis: reporting currency (USD)
+    quantity_basis: loaded tonnes
+    owner: Trading finance (synthetic)
+    version: 1
+    known_disagreement: "Treatment of unpriced open pricing periods differs between teams."
+    resolution: "Open periods are marked to the latest available benchmark and flagged."
+  estimated_final_pnl:
+    formula: provisional_pnl plus expected true-ups and unrecognised exposure
+    unit: USD
+    currency_basis: reporting currency (USD)
+    quantity_basis: loaded tonnes
+    owner: Trading finance (synthetic)
+    version: 1
+    known_disagreement: "Teams disagree on whether to include probable claims."
+    resolution: "Probable claims are included and listed separately."
+  open_pricing_exposure:
+    formula: unpriced_quantity_mt * benchmark_shock
+    unit: USD
+    currency_basis: reporting currency (USD)
+    quantity_basis: unpriced loaded tonnes
+    owner: Risk (synthetic)
+    version: 1
+    known_disagreement: "Shock size is a policy choice."
+    resolution: "Shock sizes come from configuration and are shown beside the figure."
+  receivables:
+    formula: sum of approved or open invoices not yet settled, in USD
+    unit: USD
+    currency_basis: reporting currency (USD)
+    quantity_basis: not applicable
+    owner: Accounting (synthetic)
+    version: 1
+    known_disagreement: "Disputed invoices may be counted or excluded."
+    resolution: "Disputed invoices are included and shown as a separate line."
+  cash_position:
+    formula: sum of bank movements, credits minus debits, converted to USD
+    unit: USD
+    currency_basis: reporting currency (USD)
+    quantity_basis: not applicable
+    owner: Treasury (synthetic)
+    version: 1
+    known_disagreement: "Value date versus booking date."
+    resolution: "Value date."

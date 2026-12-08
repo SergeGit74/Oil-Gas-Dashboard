@@ -1,0 +1,52 @@
+# Market assumptions: benchmark map, unit table, FX rules. Every value carries a status:
+#   standard practice | simplified | synthetic placeholder | to validate with a practitioner
+# Nothing here is a verified market fact. Real dashboard prices are indicative public proxies, never settlement prices.
+reporting_currency: USD
+recorded_hour_utc: 18            # a daily fixing is deemed recorded at this hour on its valid date (synthetic placeholder)
+
+benchmarks:
+  # product -> benchmark used for pricing, the quoted unit, and a synthetic anchor level (placeholder, not a quote)
+  Jet A1:         {benchmark: "JET CIF Med",          unit: USD/MT, anchor: 650, annual_vol: 0.30, status: synthetic placeholder}
+  Diesel 10ppm:   {benchmark: "Argus Gasoil",         unit: USD/MT, anchor: 610, annual_vol: 0.30, status: synthetic placeholder}
+  Naphtha:        {benchmark: "Platts FOB Arab Gulf", unit: USD/MT, anchor: 560, annual_vol: 0.32, status: synthetic placeholder}
+  Fuel Oil 180:   {benchmark: "Dubai",                unit: USD/MT, anchor: 440, annual_vol: 0.32, status: synthetic placeholder}
+crude_reference:
+  benchmark: Brent
+  unit: USD/BBL
+  anchor: 75
+  annual_vol: 0.30
+  real_indicator_key: BRENT    # dashboard indicator used for recent dates (indicative proxy)
+  status: synthetic placeholder
+
+pricing_period_rule:
+  type: average_days_around_bill_of_lading
+  days_before: 2
+  days_after: 2
+  status: to validate with a practitioner
+
+# barrels per metric tonne by grade. Rounded textbook-style factors, simplified; they change with API gravity.
+density_bbl_per_mt:
+  Jet A1: 7.88
+  Diesel 10ppm: 7.45
+  Naphtha: 8.90
+  Fuel Oil 180: 6.35
+  Brent: 7.33
+  status: simplified, to validate with a practitioner
+
+energy:
+  mmbtu_per_mwh: 3.412142
+  gj_per_mmbtu: 1.055056
+  status: standard practice
+
+fx:
+  # units of currency per 1 USD. Pegs are documented policy; others are synthetic anchors (no real feed is used).
+  pegs:
+    AED: 3.6725
+  anchors:        # synthetic: quoted as USD per 1 unit of the currency, last value on the anchor date
+    EUR: 1.10
+  annual_vol: {EUR: 0.07}
+  rate_choice:    # which rate date applies to which use
+    invoice: invoice_date
+    accrual: period_end
+    settlement: value_date
+  status: simplified, to validate with a practitioner

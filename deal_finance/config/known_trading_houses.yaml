@@ -1,0 +1,53 @@
+# Well-known trading houses, majors and service companies that invented names must not match.
+# Matching is on whole words after lower-casing and dropping legal suffixes (see deal_finance/schemas/names.py).
+houses:
+  - Vitol
+  - Trafigura
+  - Glencore
+  - Gunvor
+  - Mercuria
+  - Cargill
+  - Koch
+  - Freepoint
+  - Hartree
+  - Castleton
+  - Litasco
+  - Unipec
+  - Aramco Trading
+  - Shell
+  - BP
+  - Total
+  - TotalEnergies
+  - Exxon
+  - ExxonMobil
+  - Chevron
+  - Equinor
+  - Eni
+  - Repsol
+  - Petronas
+  - Idemitsu
+  - Marubeni
+  - Mitsui
+  - Sumitomo
+  - Itochu
+  - Noble Group
+  - Macquarie
+  - Phibro
+  - Sinochem
+  - Petrobras
+  - Reliance
+  - Lukoil
+  - Rosneft
+  - Gazprom
+  - ADNOC
+  - ENOC
+  - Kuwait Petroleum
+  - Maersk
+  - Inchcape
+  - Intertek
+  - SGS
+  - Saybolt
+  - Bureau Veritas
+  - Vopak
+  - Oiltanking
+  - Horizon Terminals
