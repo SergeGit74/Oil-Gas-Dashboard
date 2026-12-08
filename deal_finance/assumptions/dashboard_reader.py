@@ -15,7 +15,8 @@ from deal_finance.assumptions.market_assumptions import assumptions
 
 READ_FUNCTIONS = ("latest_daily", "eia_weekly", "events_between", "sentiment_history", "latest_brief")
 PROXY_NOTE = "Real prices are indicative public proxies (daily closes of front-month quotes), not settlement prices."
-EIA_SERIES = ("WCESTUS1", "WDISTUS1", "NW2_EPG0_SWO_R48_BCF")
+# the store's own series keys (storage.save_eia_weekly), not EIA's series ids
+EIA_SERIES = ("crude_stocks", "distillate_stocks", "gas_storage")
 
 
 def _call(store, name: str, *args):

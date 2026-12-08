@@ -1,0 +1,9 @@
+# Verification log
+
+Each numeric or logic mistake caught in my own output, how it was caught, and the check that now guards it.
+Newest entries last. Synthetic-data project: these are errors in the code, not in any real figure.
+
+| # | Date | Phase | What was wrong | How it was caught | Check added |
+|---|---|---|---|---|---|
+| 1 | 2026-12-08 | 1 | The Parquet registry writer (`deal_finance/registry/registry.py`, `upsert`) re-read existing rows through pandas 3. Null string values come back from pandas 3 as NaN floats, and writing the row again failed with `ArrowTypeError: Expected bytes, got a 'float' object`. The first write worked, so a single-row test would not have shown it. | The second `upsert` in `test_upsert_is_idempotent_and_replaces_by_key` (a record with null fields, written again). | Existing rows are now read with pyarrow (`pq.read_table(...).to_pylist()`), where nulls stay `None`. The idempotency test stays: it writes the same key three times and adds a second row with null fields. |
+| 2 | 2026-12-08 | 1 | The dashboard reader (`deal_finance/assumptions/dashboard_reader.py`) asked the store for EIA series by EIA's own ids (`WCESTUS1`, `WDISTUS1`, `NW2_EPG0_SWO_R48_BCF`). The store keys them as `crude_stocks`, `distillate_stocks`, `gas_storage`, so every EIA lookup returned nothing and the warning list stayed empty. My fake-store test returned canned rows whatever key was asked, so it passed. | Running the reader against a read-only copy of the real store (27 EIA rows present, reader returned none). | Constant corrected. `test_reader_against_a_real_store_with_price_daily_and_eia_rows` writes through `storage` (SQLite and PostgreSQL), then reads through the reader and asserts the keys, the close values and the day order. Lesson: a fake that ignores its arguments proves nothing about them. |

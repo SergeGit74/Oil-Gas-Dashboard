@@ -117,3 +117,31 @@ def test_importing_the_dashboard_side_modules_does_not_import_duckdb():
             "assert 'duckdb' not in sys.modules, 'duckdb was imported'; print('clean')")
     res = subprocess.run([sys.executable, "-I", "-c", code, str(PROJECT_ROOT)], capture_output=True, text=True, timeout=120)
     assert res.returncode == 0 and "clean" in res.stdout, res.stderr
+
+
+# ---- against the real storage layer (SQLite and PostgreSQL), no fakes ----
+
+def test_reader_against_a_real_store_with_price_daily_and_eia_rows(db):
+    import storage
+    from datetime import datetime, timedelta, timezone
+
+    today = datetime.now(timezone.utc).date()
+    days = [today - timedelta(days=n) for n in (3, 2, 1)]
+    ticks = []
+    for i, d in enumerate(days):
+        for hour, price in ((9, 80.0 + i), (17, 81.0 + i)):          # the later tick of the day becomes the close
+            ticks.append({"indicator_key": "BRENT", "ts": f"{d.isoformat()}T{hour:02d}:00:00+00:00", "price": price,
+                          "prev_close": None, "change_pct": None, "provider": "test", "delayed_minutes": None,
+                          "currency": "USD", "fetched_at": f"{d.isoformat()}T{hour:02d}:01:00+00:00"})
+    storage.save_ticks(ticks)
+    assert storage.purge_ticks(retention_days=3650)[0] == 3                 # three days rolled into price_daily
+    storage.save_eia_weekly("crude_stocks", [("2026-09-04", 420000.0), ("2026-09-11", 421500.0)], "thousand bbl")
+
+    out = dr.market_context(storage, days=30)
+    assert out["warnings"] == []
+    p = out["prices"]
+    assert [d.date() for d in p["valid_date"]] == days                       # oldest first, storage returns newest first
+    assert list(p["price"]) == [81.0, 82.0, 83.0]                            # the close, not the open
+    assert set(p["unit"]) == {"USD/BBL"} and (p["recorded_at"] > p["valid_date"]).all()
+    assert list(out["eia"]) == ["crude_stocks"] and out["eia"]["crude_stocks"][0]["period"] == "2026-09-11"
+    assert set(dr.EIA_SERIES) == {"crude_stocks", "distillate_stocks", "gas_storage"}
