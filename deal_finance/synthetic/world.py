@@ -186,13 +186,11 @@ class World:
     def clean_drop(self, day: dt.date) -> CleanDrop:
         out = CleanDrop(day)
         horizon = int(self.spec["max_lifecycle_days"])
-        opening = day == self.start        # the first drop also carries everything recorded before it (the opening load)
         d = max(self.world_start, day - dt.timedelta(days=horizon))
-        if opening:
-            d = self.world_start
+        # a row lands in the drop of its own recorded_at date: the warm-up days are ordinary drops ("history"), no opening load
 
         def lands_here(when: dt.date) -> bool:
-            return when <= day if opening else when == day
+            return when == day
 
         while d <= day:
             for idx, kind, ordinal in self.deals_created(d):
@@ -208,11 +206,7 @@ class World:
                     if lands_here(min((uid_day[u] for u in uids if u in uid_day), default=d)):
                         out.facts.append(f)
             d += ONE
-        first_price_day = self.world_start if opening else day
-        p = first_price_day
-        while p <= day:
-            out.tables[PRICE_TABLE].extend(self.price_rows(p))
-            p += ONE
+        out.tables[PRICE_TABLE].extend(self.price_rows(day))
         return out
 
     # ---- price feed rows
@@ -243,6 +237,17 @@ class World:
 
 
 _CAL_CACHE: dict = {}
+
+
+def expected_anomalies_per_fortnight(spec, seed: int) -> dict:
+    """Expected planted anomalies per 14 days on which deals are CREATED, from the settings (not the nominal numbers once held in
+    the config). Counts of anomalies RECORDED in a window run higher than this in a short baseline, because the window also
+    records deals created in the warm-up: compare per creation day, as test_expected_anomaly_rates_match_the_settings does."""
+    dpd = calibrated_deals_per_day(spec, seed)
+    deals = dpd * 14 * float(np.mean(spec.weekday("trades")))
+    return {"related_party_off_market": deals * float(spec["deals"]["related_party_deal_share"]) *
+            float(spec["deals"]["related_off_market_share"]),
+            "net_zero_reallocation": min(spec.anomaly_rate("reallocation_per_fortnight"), deals)}
 
 
 def calibrated_deals_per_day(spec, seed: int) -> float:

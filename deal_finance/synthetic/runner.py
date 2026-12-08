@@ -1,17 +1,20 @@
 """Builds the synthetic raw files, one recorded day ("drop") at a time. SYNTHETIC DATA ONLY.
 
 Layout under the synth folder (gitignored):
-  baseline/<day>/ and batches/<day>/   the six CSVs in the sample layout (+ deal_id in the trades file) and scans/
+  history/<day>/, baseline/<day>/, batches/<day>/   the six CSVs in the sample layout (+ deal_id in trades) and scans/
   _truth/<day>/                        mess_truth, anomalies, facts, scans, clean rows (write-only; see truth.py)
-  baseline_counts.json                 frozen row counts of the baseline, written once
+  baseline_counts.json                 frozen row counts of history + baseline, written once; n_rows is the cap base
 
 The baseline is anchored once: fixed (the configured end date) or first_run (the day before the first desk date), then
-stored in the registry; later changes to the configuration are ignored. Rows reach a drop by their recorded_at date, so a
-late invoice is a row in a later drop than its invoice_date. Re-running a day returns the stored drop (checksum verified).
+stored in the registry together with the warm-up length; later changes to the configuration are ignored. Rows reach a drop by
+their recorded_at date, so a late invoice is a row in a later drop than its invoice_date. The warm-up days before the baseline
+are ordinary drops of kind "history" (each row sits in the drop of its true recorded date; there is no opening load). Re-running
+a day returns the stored drop (checksum verified).
 
-Cap (SYNTH_MAX_TOTAL_MULTIPLIER): all rows ever generated, baseline included, may not exceed multiplier x the baseline's row
-count. Once the running total reaches it, new days are "events-only": no new deals, only the remaining lifecycle of existing
-deals. The baseline is counted once, at its frozen size, and no days are back-filled before the anchor.
+Cap (SYNTH_MAX_TOTAL_MULTIPLIER): all rows ever generated may not exceed multiplier x the frozen baseline count. That count
+is every row recorded from the history start through the baseline end (history and baseline drops together; baseline_counts.json
+"n_rows"). Once the running total reaches the cap, new days are "events-only": no new deals, only the remaining lifecycle of
+existing deals. The baseline is counted once, at its frozen size, and no days are back-filled before the anchor.
 """
 from __future__ import annotations
 
@@ -84,14 +87,18 @@ class Engine:
 
     # ---- baseline anchoring -------------------------------------------------
     def ensure_baseline(self, desk_date: dt.date | None = None) -> dict:
-        """The frozen baseline {baseline_id, start, end, days}. Created on first call and never changed afterwards."""
+        """The frozen baseline {baseline_id, start, end, days, history_start, warmup_days}. Created on the first call and
+        never changed afterwards: the registry wins over later configuration."""
         if self._baseline:
             return self._baseline
         rows = registry.read("synthetic_baseline", self.reg)
         if len(rows):
             r = rows.iloc[0]
             start, end = dt.date.fromisoformat(r["baseline_start"]), dt.date.fromisoformat(r["baseline_end"])
-            self._baseline = {"baseline_id": r["baseline_id"], "start": start, "end": end, "days": int(r["baseline_days"])}
+            stored_warm = r["warmup_days"]
+            warm = int(stored_warm) if stored_warm is not None and stored_warm == stored_warm else self.spec.warmup_days
+            self._baseline = {"baseline_id": r["baseline_id"], "start": start, "end": end, "days": int(r["baseline_days"]),
+                              "warmup_days": warm, "history_start": start - dt.timedelta(days=warm)}
             return self._baseline
         days = self.spec.baseline_days
         if self.spec.anchor_mode == "first_run":
@@ -100,16 +107,22 @@ class Engine:
             end = self.spec.configured_end()
         start = end - dt.timedelta(days=days - 1)
         bid = f"B{end:%Y%m%d}-s{self.seed}"
+        warm = self.spec.warmup_days
         registry.upsert("synthetic_baseline", {
             "baseline_id": bid, "baseline_start": start.isoformat(), "baseline_end": end.isoformat(), "baseline_days": days,
+            "history_start": (start - dt.timedelta(days=warm)).isoformat(), "warmup_days": warm,
             "seed": self.seed, "profile": self.spec.profile, "spec_fingerprint": self.spec.fingerprint,
             "anchor_mode": self.spec.anchor_mode, "created_at": dt.datetime.now(dt.timezone.utc).isoformat()}, self.reg)
-        self._baseline = {"baseline_id": bid, "start": start, "end": end, "days": days}
+        self._baseline = {"baseline_id": bid, "start": start, "end": end, "days": days, "warmup_days": warm,
+                          "history_start": start - dt.timedelta(days=warm)}
         return self._baseline
 
     def world(self) -> World:
         if self._world is None:
             b = self.ensure_baseline()
+            if b["warmup_days"] != self.spec.warmup_days:
+                raise IntegrityError(f"the warm-up was {b['warmup_days']} days when the baseline was anchored and is now "
+                                     f"{self.spec.warmup_days}; the registry wins, so restore the setting")
             flags = [dt.date.fromisoformat(r.batch_id) for r in registry.read("synthetic_batches", self.reg).itertuples()
                      if r.events_only]
             self._world = World(self.spec, self.seed, b["start"], flags)
@@ -140,7 +153,7 @@ class Engine:
     def build_through(self, until: dt.date, desk_date: dt.date | None = None) -> list:
         """Build every missing day from the baseline start through `until`, in order. Returns the DropInfo list."""
         b = self.ensure_baseline(desk_date)
-        out, day = [], b["start"]
+        out, day = [], b["history_start"]
         while day <= until:
             out.append(self.build_day(day))
             day += ONE
@@ -148,24 +161,24 @@ class Engine:
 
     def build_day(self, day: dt.date) -> DropInfo:
         b = self.ensure_baseline()
-        if day < b["start"]:
-            raise ValueError(f"{day} is before the baseline start {b['start']}")
-        kind = "baseline" if day <= b["end"] else "batch"
-        folder = self.root / ("baseline" if kind == "baseline" else "batches") / day.isoformat()
+        if day < b["history_start"]:
+            raise ValueError(f"{day} is before the history start {b['history_start']}")
+        kind = "history" if day < b["start"] else ("baseline" if day <= b["end"] else "batch")
+        folder = self.root / {"history": "history", "baseline": "baseline", "batch": "batches"}[kind] / day.isoformat()
         stored = self._row_for(day)
         if stored is not None:
             if not folder.exists() or _checksum(folder) != stored["checksum"]:
                 raise IntegrityError(f"stored drop {day} is missing or was changed (checksum differs); refusing to rebuild")
             return DropInfo(day, kind, folder, int(stored["n_rows"]), int(stored["n_documents"]), stored["checksum"],
                             bool(stored["events_only"]), reused=True)
-        if day > b["start"] and self._row_for(day - ONE) is None:
+        if day > b["history_start"] and self._row_for(day - ONE) is None:
             raise ValueError(f"build the days in order: {day - ONE} has not been built")
         events_only = kind == "batch" and self.total_rows_before(day) >= self.cap_rows()
         world = self.world()
         if (day in world.events_only) != events_only:
             world.set_events_only(day, events_only)
         info = self._write_drop(day, kind, folder, world, events_only)
-        if kind == "baseline" and day == b["end"]:
+        if day == b["end"]:
             self._freeze_baseline_counts()
         return info
 
@@ -252,7 +265,7 @@ class Engine:
         folder.parent.mkdir(parents=True, exist_ok=True)
         folder_tmp.rename(folder)
         self.truth.write_drop(day, log.rows, clean.anomalies, facts, clean_rows, scans_truth, row_numbers, locations)
-        if kind == "baseline" and day == self.ensure_baseline()["start"]:
+        if day == self.ensure_baseline()["history_start"]:
             self.truth.write_global("weekday_multipliers", {"tables": spec["weekday_multipliers"], "profile": spec.profile,
                                                             "seed": self.seed, "fingerprint": spec.fingerprint})
         checksum = _checksum(folder)
@@ -266,7 +279,11 @@ class Engine:
         b = self.ensure_baseline()
         rows = self._batches()
         rows = rows[rows["batch_id"] <= b["end"].isoformat()]
+        hist = rows[rows["kind"] == "history"]
         counts = {"baseline_id": b["baseline_id"], "days": int(len(rows)), "n_rows": int(rows["n_rows"].sum()),
+                  "definition": "n_rows = every row recorded from the history start through the baseline end (the cap base)",
+                  "history_days": int(len(hist)), "history_rows": int(hist["n_rows"].sum()),
+                  "baseline_days": int(len(rows) - len(hist)), "baseline_rows": int(rows["n_rows"].sum() - hist["n_rows"].sum()),
                   "n_documents": int(rows["n_documents"].sum()),
                   "per_day": {r.batch_id: int(r.n_rows) for r in rows.itertuples()}}
         path = self.root / "baseline_counts.json"
@@ -279,6 +296,7 @@ class Engine:
         stored = registry.read("synthetic_baseline", self.reg).iloc[0]
         registry.upsert("synthetic_baseline", {
             "baseline_id": b["baseline_id"], "baseline_start": b["start"].isoformat(), "baseline_end": b["end"].isoformat(),
-            "baseline_days": b["days"], "seed": self.seed, "profile": stored["profile"],
+            "baseline_days": b["days"], "history_start": b["history_start"].isoformat(), "warmup_days": b["warmup_days"],
+            "seed": self.seed, "profile": stored["profile"],
             "spec_fingerprint": stored["spec_fingerprint"], "anchor_mode": stored["anchor_mode"],
             "created_at": stored["created_at"], "n_rows": counts["n_rows"]}, self.reg)

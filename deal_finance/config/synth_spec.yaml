@@ -137,8 +137,9 @@ profiles:
       wrong_deal: 0.01
       wrong_period: 0.01
       duplicate_invoice: 0.02         # share of invoice headers
-      related_party_per_fortnight: 3  # expected count; realised through related_off_market_share
-      reallocation_per_fortnight: 3
+      # Related-party off-market pricing has no rate of its own: it follows deals.related_party_deal_share x
+      # deals.related_off_market_share (about 2.6 deals per 14 created days at 5.2 deals a day).
+      reallocation_per_fortnight: 3   # expected net-zero reallocations per 14 days on which deals are CREATED (not recorded)
       dispute_given_rate_or_amount: 0.40
   sample_rates:
     mess:

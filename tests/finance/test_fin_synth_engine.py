@@ -24,25 +24,43 @@ def read_csv(folder, table):
 
 # ---- reproducibility and idempotence -------------------------------------------------------------
 
-def test_baseline_layout_registry_and_frozen_counts(built):
+def test_history_baseline_and_batch_layout_registry_and_the_frozen_cap_base(built):
     eng, infos = built
     days = [i.day for i in infos]
-    assert days[0] == END - 5 * ONE and [i.kind for i in infos] == ["baseline"] * 6 + ["batch"] * 2
+    warm = eng.spec.warmup_days
+    assert days[0] == END - 5 * ONE - warm * ONE
+    assert [i.kind for i in infos] == ["history"] * warm + ["baseline"] * 6 + ["batch"] * 2
+    assert all(i.path.parent.name == {"history": "history", "baseline": "baseline", "batch": "batches"}[i.kind] for i in infos)
     for i in infos:
         for t, name in tables.FILE_NAMES.items():
             header, rows = read_csv(i.path, t)
             assert tuple(header) == tables.columns(t)
     reg = registry.read("synthetic_baseline", eng.reg).iloc[0]
+    assert reg["history_start"] == days[0].isoformat() and int(reg["warmup_days"]) == warm
     counts = json.loads((eng.root / "baseline_counts.json").read_text(encoding="utf-8"))
-    assert counts["n_rows"] == int(reg["n_rows"]) == sum(i.n_rows for i in infos[:6]) == eng.baseline_rows()
-    assert counts["days"] == 6 and set(counts["per_day"]) == {d.isoformat() for d in days[:6]}
+    # the cap base: every row recorded from the history start through the baseline end, history and baseline drops together
+    in_base = [i for i in infos if i.kind in ("history", "baseline")]
+    assert counts["n_rows"] == int(reg["n_rows"]) == sum(i.n_rows for i in in_base) == eng.baseline_rows()
+    assert counts["history_rows"] == sum(i.n_rows for i in infos if i.kind == "history")
+    assert counts["baseline_rows"] == sum(i.n_rows for i in infos if i.kind == "baseline")
+    assert counts["history_rows"] + counts["baseline_rows"] == counts["n_rows"]
+    assert counts["days"] == warm + 6 and set(counts["per_day"]) == {i.day.isoformat() for i in in_base}
+    assert "cap base" in counts["definition"]
+    assert eng.cap_rows() == pytest.approx(eng.spec.max_total_multiplier * counts["n_rows"])
     batches = registry.read("synthetic_batches", eng.reg)
-    assert len(batches) == 8 and dict(zip(batches["batch_id"], batches["checksum"])) == {i.day.isoformat(): i.checksum for i in infos}
+    assert len(batches) == len(infos) and dict(zip(batches["batch_id"], batches["checksum"])) == {
+        i.day.isoformat(): i.checksum for i in infos}
+    assert dict(zip(batches["batch_id"], batches["kind"])) == {i.day.isoformat(): i.kind for i in infos}
 
 
-def test_the_first_drop_is_the_opening_load(built):
+def test_there_is_no_opening_load_every_row_sits_in_the_drop_of_its_recorded_date(built):
+    """Regression for the single-timestamp opening load: the warm-up days are ordinary drops that fill up gradually."""
     _, infos = built
-    assert infos[0].n_rows > 2 * max(i.n_rows for i in infos[1:6])
+    history = [i.n_rows for i in infos if i.kind == "history"]
+    later = sorted(i.n_rows for i in infos if i.kind in ("baseline", "batch"))
+    median_later = later[len(later) // 2]
+    assert max(i.n_rows for i in infos) < 3 * median_later                    # the old opening drop was about 10 times a normal day
+    assert history[0] < history[-1]                                           # the world fills up over the warm-up
 
 
 def test_the_trades_layout_has_deal_id_and_the_sample_columns_in_order(built):
@@ -54,10 +72,10 @@ def test_the_trades_layout_has_deal_id_and_the_sample_columns_in_order(built):
 def test_same_seed_same_bytes_different_seed_different_bytes(built, tmp_path):
     eng, infos = built
     again = Engine(small_spec(), seed=SEED, synth_root=tmp_path / "s", registry_root=tmp_path / "r")
-    first_two = again.build_through(infos[1].day)
-    assert [i.checksum for i in first_two] == [i.checksum for i in infos[:2]]
+    first_days = again.build_through(infos[7].day)                           # a few ramp-up days, with scans from the first ones
+    assert [i.checksum for i in first_days] == [i.checksum for i in infos[:8]]
     other = Engine(small_spec(), seed=SEED + 100, synth_root=tmp_path / "s2", registry_root=tmp_path / "r2")
-    assert other.build_through(infos[0].day)[0].checksum != infos[0].checksum
+    assert other.build_through(infos[7].day)[7].checksum != infos[7].checksum
 
 
 def test_rerunning_a_day_reuses_the_stored_drop_and_a_tampered_drop_is_refused(built):
@@ -79,9 +97,9 @@ def test_days_must_be_built_in_order(tmp_path):
     eng = Engine(small_spec(scan_share={"invoices": 0, "bank": 0}), seed=SEED, synth_root=tmp_path / "s", registry_root=tmp_path / "r")
     b = eng.ensure_baseline()
     with pytest.raises(ValueError, match="in order"):
-        eng.build_day(b["start"] + ONE)
-    with pytest.raises(ValueError, match="before the baseline"):
-        eng.build_day(b["start"] - ONE)
+        eng.build_day(b["history_start"] + ONE)
+    with pytest.raises(ValueError, match="before the history start"):
+        eng.build_day(b["history_start"] - ONE)
 
 
 # ---- complete accounting: every changed cell is in the truth, every truth row matches ------------------
@@ -259,9 +277,10 @@ def test_after_the_cap_new_days_create_no_new_deals(tmp_path):
     infos = eng.build_through(END + 12 * ONE)
     b = eng.baseline_rows()
     assert eng.cap_rows() == pytest.approx(1.4 * b)
-    assert b == sum(i.n_rows for i in infos if i.kind == "baseline")             # baseline counted once, at its frozen size
+    assert b == sum(i.n_rows for i in infos if i.kind in ("history", "baseline"))   # the cap base, counted once, at its frozen size
     flagged = [i for i in infos if i.events_only]
-    assert flagged and infos.index(flagged[0]) > 3                                # the first batch days are normal
+    assert flagged and flagged[0].kind == "batch"
+    assert infos.index(flagged[0]) > infos.index(next(i for i in infos if i.kind == "batch"))   # the first batch day is normal
     first = flagged[0]
     assert sum(i.n_rows for i in infos if i.day < first.day) >= eng.cap_rows()    # the cap had been reached
     assert all(i.events_only for i in infos if i.day >= first.day)               # and it stays reached
@@ -286,6 +305,7 @@ def test_first_run_anchors_the_baseline_once_and_the_registry_wins(tmp_path):
     eng = Engine(live, seed=SEED, synth_root=tmp_path / "s", registry_root=tmp_path / "r")
     b = eng.ensure_baseline(desk)
     assert b["end"] == desk - ONE and b["start"] == desk - 6 * ONE and b["days"] == 6
+    assert b["history_start"] == b["start"] - eng.spec.warmup_days * ONE
     reg = registry.read("synthetic_baseline", eng.reg)
     assert len(reg) == 1 and reg.iloc[0]["anchor_mode"] == "first_run" and reg.iloc[0]["baseline_end"] == "2026-12-07"
     other = Engine(small_spec(baseline={"anchor": "fixed", "end_date": "2026-09-22"}), seed=SEED, synth_root=tmp_path / "s",
@@ -309,7 +329,7 @@ def test_real_prices_are_used_only_after_the_baseline_and_are_marked_by_source(t
     def brent(info):
         _, rows = read_csv(info.path, "price_feeds")
         return [r for r in rows if r[header.index("benchmark")] == "Brent"]
-    base_rows = [r for i in infos if i.kind == "baseline" for r in brent(i)]
+    base_rows = [r for i in infos if i.kind != "batch" for r in brent(i)]
     assert base_rows and all(r[header.index("source")] != "Dashboard proxy" for r in base_rows)
     batch_rows = brent(infos[-1])
     assert [r[header.index("source")] for r in batch_rows] == ["Dashboard proxy"] * 2
@@ -317,3 +337,14 @@ def test_real_prices_are_used_only_after_the_baseline_and_are_marked_by_source(t
     assert float(batch_rows[1][header.index("price_usd_bbl_or_mt")]) == pytest.approx(103.0 * 1.003, abs=0.006)
     facts = tr.read_facts(eng.root / "_truth", days=[infos[-1].day.isoformat()])
     assert [f for f in facts if f["kind"] == "price_source"][0]["data"]["price_source"] == "real_proxy"
+
+
+def test_the_warm_up_is_frozen_with_the_baseline(tmp_path):
+    """Changing the warm-up after the baseline is anchored would silently move the history start, so it is refused."""
+    eng = Engine(small_spec(scan_share={"invoices": 0, "bank": 0}), seed=SEED, synth_root=tmp_path / "s", registry_root=tmp_path / "r")
+    eng.ensure_baseline()
+    changed = Engine(small_spec(scan_share={"invoices": 0, "bank": 0}, baseline={"warmup_days": 25}), seed=SEED,
+                     synth_root=tmp_path / "s", registry_root=tmp_path / "r")
+    assert changed.ensure_baseline()["warmup_days"] == 20                      # the registry wins
+    with pytest.raises(IntegrityError, match="warm-up"):
+        changed.world()

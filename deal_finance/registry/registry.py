@@ -30,7 +30,8 @@ SCHEMAS = {
     # the baseline is anchored once and then frozen: later changes to the configured end date are ignored
     "synthetic_baseline": pa.schema([
         ("baseline_id", pa.string()), ("baseline_start", pa.string()), ("baseline_end", pa.string()),
-        ("baseline_days", pa.int64()), ("seed", pa.int64()), ("profile", pa.string()), ("spec_fingerprint", pa.string()),
+        ("baseline_days", pa.int64()), ("history_start", pa.string()), ("warmup_days", pa.int64()),
+        ("seed", pa.int64()), ("profile", pa.string()), ("spec_fingerprint", pa.string()),
         ("anchor_mode", pa.string()), ("created_at", pa.string()), ("n_rows", pa.int64()),
     ]),
 }

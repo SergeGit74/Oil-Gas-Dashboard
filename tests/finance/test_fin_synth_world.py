@@ -258,3 +258,43 @@ def test_the_terminal_weekday_multiplier_is_applied_to_bill_of_lading_dates():
     expected = (mult[5] + mult[6]) / 2 / (sum(mult[:5]) / 5)
     observed = ((per_wd[5] + per_wd[6]) / 2) / (sum(per_wd[k] for k in range(5)) / 5)
     assert observed == pytest.approx(expected, abs=0.15) and observed < 0.9
+
+
+def test_expected_anomaly_rates_match_the_settings_per_created_fortnight():
+    """The related-party and reallocation anomalies were reported at about twice their nominal rate. That was a measuring error
+    (anomalies recorded in a 14-day window include deals created in the warm-up); per 14 days of deal CREATION they match."""
+    from deal_finance.synthetic.world import expected_anomalies_per_fortnight
+    spec = load_spec(use_env=False)
+    w = World(spec, 20260101, START)
+    counts = Counter()
+    n_days = 300
+    d = w.world_start
+    for _ in range(n_days):
+        for idx, kind, ordinal in w.deals_created(d):
+            if kind == "NORMAL":
+                for a in w.deal_rows(idx, d, kind, ordinal).anomalies:
+                    if a["type"] in ("related_party_off_market", "net_zero_reallocation") and not a["scenario"]:
+                        counts[a["type"]] += 1
+        d += dt.timedelta(days=1)
+    expected = expected_anomalies_per_fortnight(spec, 20260101)
+    for kind, per_14 in expected.items():
+        mean = per_14 * n_days / 14
+        assert abs(counts[kind] - mean) < 4 * mean ** 0.5 + 1, (kind, counts[kind], mean)
+    assert "related_party_per_fortnight" not in spec.raw["profiles"]["realistic_rates"]["anomaly"]   # no decorative setting left
+
+
+def test_the_trade_date_weekday_multiplier_is_applied_to_deal_creation():
+    """A 13-day baseline shows no weekend dip in trade lines (about 5 deals a day, one or two days per weekday: noise). Over 300
+    created days the dip is there and matches the multipliers: this is not a bug."""
+    spec = load_spec(use_env=False).without_defects()
+    w = World(spec, 3, START)
+    per, days = Counter(), Counter()
+    d = w.world_start
+    for _ in range(300):
+        per[d.weekday()] += w.count(d)["normal"]
+        days[d.weekday()] += 1
+        d += dt.timedelta(days=1)
+    wk = sum(per[k] for k in range(5)) / sum(days[k] for k in range(5))
+    we = sum(per[k] for k in (5, 6)) / sum(days[k] for k in (5, 6))
+    m = spec.weekday("trades")
+    assert we / wk == pytest.approx((m[5] + m[6]) / 2 / (sum(m[:5]) / 5), abs=0.08)

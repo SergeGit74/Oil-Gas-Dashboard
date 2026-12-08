@@ -45,23 +45,27 @@ synthetic.** Settings: `deal_finance/config/synth_spec.yaml` (environment overri
 `FINANCE_BASELINE_END`, `FINANCE_BASELINE_ANCHOR`, `SYNTH_DAILY_ROWS`, `SYNTH_MAX_TOTAL_MULTIPLIER`, `SCAN_SHARE_INVOICES`,
 `SCAN_SHARE_BANK`, `SYNTH_PROFILE`). Run: `python -m deal_finance.synthetic --through baseline` (refuses in `DEMO_MODE`).
 
-### Drops, recorded_at and the opening load
+### Drops, recorded_at and history
 A *drop* is the set of rows whose `recorded_at` falls on one day. Each drop is a folder with the six CSVs in the sample layout
 (the trades file also has `deal_id`) and a `scans/` folder. The row's `valid_date` is its business date column; its
 `recorded_at` is the drop's date, so a late invoice sits in a later drop than its `invoice_date`. Deals are created during a
-warm-up (`warmup_days`, default 21) before the baseline; what they have recorded by the baseline start is loaded in the first
-drop (an *opening load*, like onboarding an existing book), so the baseline starts in steady state. The first drop is large;
-the later days are about `daily_rows`.
+warm-up (`warmup_days`, default 21) before the baseline, and the warm-up days are ordinary drops of kind `history`: every row sits
+in the drop of its true recorded date. (An earlier design loaded everything recorded before the baseline into one opening drop
+with a single `recorded_at`; 2,537 of 2,782 rows had really been recorded up to 21 days earlier, so as-of reproduction before the
+baseline start would have been impossible. Verification log row 9.) The history drops start small and fill up as the lifecycle
+catches up; the baseline days after them are in steady state, about `daily_rows` a day.
 
-Layout (gitignored, under `data_synth/`): `baseline/<day>/`, `batches/<day>/`, `_truth/<day>/`, `baseline_counts.json`.
+Layout (gitignored, under `data_synth/`): `history/<day>/`, `baseline/<day>/`, `batches/<day>/`, `_truth/<day>/`,
+`baseline_counts.json`.
 
 ### Baseline anchoring and the cap
 The baseline is anchored once, in the `synthetic_baseline` registry (Parquet): `fixed` uses the configured end date (default
 2026-09-22: tests, CI and the demo snapshot); `first_run` ends at the day before the first desk date, so real prices line up and
 no months of daily batches are back-filled. After that the registry wins; changing the setting does not move the baseline.
 
-`SYNTH_MAX_TOTAL_MULTIPLIER` (default 10) caps *all rows ever generated*, baseline included, at that multiple of the baseline's
-frozen row count (`baseline_counts.json`). Before building a day after the baseline the engine adds up the rows already
+`SYNTH_MAX_TOTAL_MULTIPLIER` (default 10) caps *all rows ever generated* at that multiple of the **frozen baseline count**: every
+row recorded from the history start through the baseline end, history and baseline drops together (`baseline_counts.json` `n_rows`;
+it also lists `history_rows` and `baseline_rows`). The warm-up length is stored with the baseline and cannot change afterwards. Before building a day after the baseline the engine adds up the rows already
 registered; once the total reaches the cap, that day and every later one is *events-only*: no new deals, only what the
 existing deals still have to record. The flag is stored per day in `synthetic_batches.events_only`. Worked example with the
 defaults: a baseline of about 5,800 rows gives a cap of about 58,000; at about 300 rows a day the cap is reached roughly 175 days
