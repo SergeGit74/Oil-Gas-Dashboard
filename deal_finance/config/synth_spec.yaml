@@ -1,0 +1,188 @@
+# Synthetic data engine settings. SYNTHETIC DATA ONLY. Every number here is an assumption to tune, not an industry
+# statistic. Commercial conventions are simplified; see docs/DOMAIN_ASSUMPTIONS.md (Phase 8) for their status.
+# Environment overrides (read through deal_finance.synthetic.spec): SYNTH_BASELINE_DAYS, FINANCE_BASELINE_END,
+# FINANCE_BASELINE_ANCHOR, SYNTH_DAILY_ROWS, SYNTH_MAX_TOTAL_MULTIPLIER, SCAN_SHARE_INVOICES, SCAN_SHARE_BANK, SYNTH_PROFILE.
+
+profile: realistic_rates          # realistic_rates | sample_rates
+
+baseline:
+  days: 14                        # exactly two weekly cycles: seasonal models stay gated until more history exists
+  end_date: "2026-09-22"          # fixed default (tests, CI, demo snapshot). Last day of the sample files.
+  anchor: fixed                   # fixed: use end_date | first_run: end at the previous desk day, stored once in the registry
+  warmup_days: 21                 # deals created this long before the baseline; what they have recorded by the baseline start
+                                  # is loaded in the first drop (an opening load, like onboarding an existing book)
+daily_rows: 300                   # target rows per calendar day across the six tables in steady state
+max_total_multiplier: 10          # cap on all rows ever generated, as a multiple of the baseline row count
+max_lifecycle_days: 90            # longest gap between a deal's creation and its last event; also the regeneration window
+market_horizon_days: 700          # length of the seeded price and FX paths from the baseline start
+scan_share: {invoices: 0.25, bank: 0.20}   # share withheld from the structured files and rendered as scans
+scan_render: {font_size: 20, rotate_deg: 0.6, noise: 3, page: [1240, 1754]}
+
+# Day-of-week multipliers, Monday first. Trades follow the samples (counts 20,21,28,27,19,13,14, weekend about 0.6 of a
+# weekday). The others are assumptions: invoices and ERP postings dip at weekends, bank payments cluster mid-week.
+weekday_multipliers:
+  trades:   [0.98, 1.03, 1.38, 1.33, 0.94, 0.64, 0.69]
+  terminal: [1.00, 1.00, 1.00, 1.00, 1.00, 0.70, 0.70]
+  invoices: [1.00, 1.00, 1.10, 1.10, 1.00, 0.30, 0.25]
+  erp:      [1.00, 1.00, 1.00, 1.00, 1.10, 0.35, 0.30]
+  bank:     [0.90, 1.20, 1.30, 1.10, 0.80, 0.10, 0.10]
+
+deals:
+  commodity_weights: {Jet A1: 0.30, Diesel 10ppm: 0.25, Naphtha: 0.25, Fuel Oil 180: 0.20}
+  incoterms: [FOB, CIF, DAP]
+  laytime_hours: [24, 36, 48, 72]
+  lots: {values: [1, 2, 3], weights: [0.55, 0.30, 0.15]}
+  lot_quantity_mt: {median: 40000, sigma: 0.45, min: 5000, max: 80000, round_to: 100}
+  bl_lag_days: [2, 7]             # trade date to first bill of lading
+  lot_spacing_days: [2, 4]
+  basis_weights: {Fixed: 0.45, "Platts + diff": 0.25, "Index average": 0.20, Open: 0.10}
+  open_window_extra_days: [3, 8]  # an Open price is fixed this long after the bill of lading
+  premium_usd_mt: {mean: 0.0, sd: 4.0}
+  entry_netback_usd_mt: {mean: 9.0, sd: 4.0}
+  paper_hedge_share: 0.15
+  related_party: Tamarind Strait Petroleum
+  related_party_deal_share: 0.12
+  related_off_market_share: 0.30  # share of related-party deals priced off market (anomaly)
+  related_off_market_pct: [0.08, 0.20]
+
+costs:
+  freight_usd_mt: {mean: 14.0, sd: 3.0, min: 4.0}
+  freight_estimate_error: {mean: 0.03, sd: 0.06}   # final rate = estimate x (1 + error)
+  storage_days: [3, 14]
+  storage_extra_days: {share: 0.4, days: [1, 5]}
+  storage_usd_per_day: [1500, 4000]
+  inspection_usd: [8000, 25000]
+  agency_usd: [5000, 20000]
+  demurrage_usd_per_day: [15000, 35000]
+  operation_hours: {share_over_laytime: 0.45, over_hours: [4, 36], under_ratio: [0.5, 0.95]}
+  terminal_correction: {share: 0.08, delta_hours: [-6, 30]}
+  claim: {share: 0.12, usd: [20000, 150000], release_share: 0.5}
+  never_trued_up_share: 0.06      # the freight accrual is never replaced by an invoice
+  unit: {Freight: MT, Demurrage: DAY, Storage: DAY, Inspection: LS, Agency: LS}
+  service_vendor: {Freight: Sunderhay Freight, Demurrage: Sunderhay Freight, Agency: Corvane Shipping Agency,
+                   Inspection: Ardent Keel Inspection}
+  storage_vendors: [Pellmere Port Services, Lowfield Storage Partners]
+  vendor_currency: {Sunderhay Freight: EUR, Corvane Shipping Agency: EUR, Pellmere Port Services: AED,
+                    Ardent Keel Inspection: USD, Lowfield Storage Partners: USD}
+  gl_account: {Freight: "510200 Freight", Demurrage: "510310 Demurrage", Storage: "520400 Storage",
+               Inspection: "520400 Storage", Agency: "510200 Freight", Claims: "540200 Claims",
+               Revenue: "410100 Revenue", FX: "530100 FX"}
+  cost_center: {Freight: OPS01, Demurrage: OPS01, Storage: OPS01, Inspection: OPS01, Agency: OPS01,
+                Claims: FIN01, Revenue: [TRD01, TRD02], FX: FIN01}
+
+# Lags are in days and deliberately compressed (a real invoice cycle is weeks) so a 14-day baseline shows whole lifecycles.
+lifecycle:
+  accrual_lag_after_bl: [0, 1]
+  final_pricing_lag_after_window: [1, 2]
+  terminal_final_lag: [2, 5]
+  terminal_record_lag_share: 0.2  # share of terminal rows recorded a day after the event
+  invoice_lag_after_completion: [2, 8]
+  late_invoice: {share: 0.07, days: [20, 80]}
+  invoice_arrival_lag: [0, 2]
+  late_arrival: {share: 0.05, days: [10, 40]}
+  payment_lag: [2, 9]
+  slow_payment: {share: 0.10, days: [15, 40]}
+  dispute_share: 0.03
+  dispute_never_resolved_share: 0.30
+  receipt_lag: [2, 8]
+  purchase_payment_lag: [5, 12]
+  partial_payment_share: 0.30
+  combined_payment_share: 0.40
+  reallocation_legit_share: 0.03  # shared cost moved between deals under a new allocation basis (not an anomaly)
+  bank_statement_lag: [0, 1]
+  bank_accounts: {USD: USD-OPER, EUR: EUR-OPER, AED: AED-OPER}
+  price_benchmarks_per_day: 2     # curve months quoted per benchmark per business day (M+0 and M+1)
+  curve_carry_per_month: 0.003    # M+1 is M+0 times (1 + this)
+
+vocabulary_extra:
+  price_source_synthetic: [Platts, Argus, ICE]     # labels mimic the samples; the data is synthetic
+  price_source_real: Dashboard proxy
+  assessment_types: [Official, Indicative, Delayed]
+  assessment_weights: [0.67, 0.19, 0.14]
+  internal_snapshot_share: 0.22
+
+# Defect profiles. Rates are per eligible cell or row unless a name says otherwise. realistic_rates: defects are a
+# minority (starting values from the brief, to be tuned). sample_rates: stress test, reproduces the per-file rates seen
+# in the six sample files; it overrides only the operators listed under it.
+profiles:
+  realistic_rates:
+    mess:
+      missing_id: 0.03
+      malformed_id: 0.03
+      corrupted_id: 0.045
+      corrupted_collision_share: 0.10
+      id_reuse: 0.04
+      name_variant: 0.12
+      exact_duplicate: 0.015
+      format_near_duplicate: 0.005
+      scale_1000: 0.004
+      sign_error: 0.004
+      account_currency_mismatch: 0.03
+      price_unit_label: 0.10
+      invoice_unit_label: 0.05
+      date_format: 0.03
+      period_error: 0.04
+      number_format: 0.02
+      float_noise: 0.05
+      inverted_pricing_window: 0.04
+      unknown_benchmark: 0.02
+      missing_quality_flag: 0.04
+      blank_event_time: 0.03
+      negative_hours: 0.01
+      contradictory_status: 0.03
+      internal_snapshot_official: 0.60
+    anomaly:
+      invoice_rate: 0.04              # share of invoice lines
+      invoice_amount: 0.02
+      wrong_deal: 0.01
+      wrong_period: 0.01
+      duplicate_invoice: 0.02         # share of invoice headers
+      related_party_per_fortnight: 3  # expected count; realised through related_off_market_share
+      reallocation_per_fortnight: 3
+      dispute_given_rate_or_amount: 0.40
+  sample_rates:
+    mess:
+      missing_id: 0.10
+      account_currency_mismatch: 0.56   # 70 of 125 bank lines
+      price_unit_label: 0.50
+      inverted_pricing_window: 0.45     # 64 of 142 trades
+      date_format: 0.05
+      scale_1000: 0.03
+    anomaly:
+      invoice_rate: 0.60                # 84 of 139 invoice lines
+      invoice_amount: 0.98              # 136 of 139 invoice lines
+
+# Named scenarios with known answers. Planted margin impacts are USD per tonne of the term contract and are exact by
+# construction (amounts are chosen so rates keep at most four decimals).
+scenarios:
+  TERM-0001:
+    start_offset_days: 0
+    commodity: Diesel 10ppm
+    laytime_hours: 24
+    lots: 4
+    lot_quantity_mt: 30000
+    bl_lag_days: 3
+    lot_spacing_days: 1
+    entry_netback_usd_mt: 14.0
+    premium_buy_usd_mt: 1.0
+    freight_estimate_usd_mt: 14.0
+    storage: {days: 5, usd_per_day: 6000}
+    inspection_usd: 20000
+    agency_usd: 10000
+    terminal_final_lag_days: 1
+    demurrage_usd_per_day: 24000
+    planted_margin_impact_usd_mt:       # negative lowers the margin; entry 14 + sum = final 6
+      price_pricing_period: -3.0
+      fx: -0.8
+      freight_provisional_to_actual: -1.5
+      late_demurrage: -2.2
+      cost_reallocation: -0.5
+    day_offsets:                        # days after the baseline start; all inside a 14-day baseline
+      freight_invoice: 11
+      freight_payment: 12
+      demurrage_invoice: 13
+      reallocation: 13
+  # Offsets are days from the baseline start; negative means created during the warm-up so the events land in the baseline.
+  DUP-0001: {day_offset: -17, deal_ordinal: 0}      # first deal created that day gets a duplicated freight invoice
+  REALLOC-0001: {day_offset: -3, amount_usd: 90000, post_lag_days: 5} # net-zero reallocation between that day's first two deals
+  SCAN-0001: {day_offset: -16, deal_ordinal: 0}     # that deal's first invoice exists only as a scan

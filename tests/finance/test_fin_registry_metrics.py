@@ -79,3 +79,16 @@ def test_no_absolute_paths_or_usernames_in_finance_code():
         if "C:\\" in text or "C:/" in text or "Users" in text:
             bad.append(path.name)
     assert bad == []
+
+
+def test_baseline_and_batch_registries_hold_the_new_columns(tmp_path):
+    registry.upsert("synthetic_baseline", {"baseline_id": "B1", "baseline_start": "2026-09-09", "baseline_end": "2026-09-22",
+                                           "baseline_days": 14, "seed": 1, "profile": "realistic_rates",
+                                           "spec_fingerprint": "abc", "anchor_mode": "fixed"}, tmp_path)
+    registry.upsert("synthetic_baseline", {"baseline_id": "B1", "baseline_start": "2026-09-09", "baseline_end": "2026-09-22",
+                                           "baseline_days": 14, "seed": 1, "n_rows": 5807}, tmp_path)
+    base = registry.read("synthetic_baseline", tmp_path)
+    assert len(base) == 1 and int(base.iloc[0]["n_rows"]) == 5807
+    registry.upsert("synthetic_batches", {"batch_id": "2026-09-23", "kind": "batch", "events_only": True, "n_rows": 10}, tmp_path)
+    batch = registry.read("synthetic_batches", tmp_path)
+    assert bool(batch.iloc[0]["events_only"]) is True and batch.iloc[0]["kind"] == "batch"

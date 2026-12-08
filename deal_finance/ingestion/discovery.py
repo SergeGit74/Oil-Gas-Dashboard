@@ -60,6 +60,7 @@ def header_problems(path, source_name: str) -> list:
     with open(path, "r", encoding="utf-8-sig") as f:
         header = [h.strip() for h in f.readline().rstrip("\r\n").split(",")]
     expected = list(SOURCE_CONTRACTS[source_name].column_names)
-    problems = [f"missing column: {c}" for c in expected if c not in header]
+    optional = SOURCE_CONTRACTS[source_name].optional_columns
+    problems = [f"missing column: {c}" for c in expected if c not in header and c not in optional]
     problems += [f"unexpected column: {c}" for c in header if c not in expected]
     return problems

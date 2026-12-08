@@ -24,6 +24,7 @@ class SourceContract:
     grain: str
     key_columns: tuple             # columns that identify a row in the sample; () when the sample has no reliable key
     valid_date_column: str         # the business date used for valid_date
+    optional_columns: tuple = ()   # columns the generator adds that the sample files lack (a header without them is fine)
 
     @property
     def column_names(self) -> tuple:
@@ -35,12 +36,12 @@ SOURCE_CONTRACTS = {
     for c in (
         SourceContract(
             "ctrm_etrm_trades", r"ctrm|etrm|trades?",
-            (("trade_id", "text"), ("trade_date", "date"), ("trade_type", "text"), ("commodity", "text"),
+            (("trade_id", "text"), ("deal_id", "text"), ("trade_date", "date"), ("trade_type", "text"), ("commodity", "text"),
              ("counterparty", "text"), ("quantity_mt", "float"), ("price_usd_mt", "float"), ("pricing_basis", "text"),
              ("pricing_start", "date"), ("pricing_end", "date"), ("incoterm", "text"), ("laytime_hours", "int"),
              ("status", "text")),
             "one row per trade line; trade_id is a deal-level id that repeats, so a line surrogate key is needed",
-            (), "trade_date"),
+            (), "trade_date", ("deal_id",)),
         SourceContract(
             "erp_accounting", r"erp|accounting",
             (("posting_date", "date"), ("document_no", "text"), ("deal_id", "text"), ("gl_account", "text"),

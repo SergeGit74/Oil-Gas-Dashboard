@@ -25,9 +25,16 @@ SCHEMAS = {
     "synthetic_batches": pa.schema([
         ("batch_id", pa.string()), ("batch_date", pa.string()), ("seed", pa.int64()), ("n_rows", pa.int64()),
         ("n_documents", pa.int64()), ("checksum", pa.string()), ("created_at", pa.string()),
+        ("kind", pa.string()), ("events_only", pa.bool_()),
+    ]),
+    # the baseline is anchored once and then frozen: later changes to the configured end date are ignored
+    "synthetic_baseline": pa.schema([
+        ("baseline_id", pa.string()), ("baseline_start", pa.string()), ("baseline_end", pa.string()),
+        ("baseline_days", pa.int64()), ("seed", pa.int64()), ("profile", pa.string()), ("spec_fingerprint", pa.string()),
+        ("anchor_mode", pa.string()), ("created_at", pa.string()), ("n_rows", pa.int64()),
     ]),
 }
-KEYS = {"finance_runs": ["run_id"], "synthetic_batches": ["batch_id"]}
+KEYS = {"finance_runs": ["run_id"], "synthetic_batches": ["batch_id"], "synthetic_baseline": ["baseline_id"]}
 LATEST_FILE = "latest.json"
 
 
