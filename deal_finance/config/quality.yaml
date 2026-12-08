@@ -1,0 +1,67 @@
+# Data-quality settings (Phase 2B). No threshold lives in code. SYNTHETIC DATA ONLY.
+# Reference data the quality code may use: the master lists in vocabulary.yaml (counterparties, vendors, terminals, vessels), the
+# market_assumptions layer, and this file. It may NOT read the truth stores.
+
+ingested_at: "2026-01-01T00:00:00+00:00"    # fixed run parameter so a run is reproducible (override with --ingested-at)
+
+# Identifier fields and their prefixes (schema knowledge, not mess knowledge). Format: ^PREFIX-digits$ (+ optional -REV for ERP).
+id_fields:
+  ctrm_etrm_trades:    {trade_id: TR, deal_id: DL}
+  erp_accounting:      {document_no: JE, deal_id: DL}
+  invoice_settlement:  {invoice_no: INV, deal_id: DL}
+  bank_statements:     {bank_txn_id: BNK, deal_id: DL}
+  terminal_events:     {voyage_id: VYG, deal_id: DL}
+id_min_group: 20                 # rows needed in a column before its modal digit width is trusted
+
+formats:
+  date: ["%Y-%m-%d", "%d/%m/%Y", "%m-%d-%Y", "%d %b %Y", "%Y/%m/%d", "%d.%m.%Y"]   # tried in order; two different results = ambiguous
+  timestamp: ["%Y-%m-%d %H:%M:%S"]
+
+precision:                       # decimals kept per float column (noise below the tolerance is rounded away)
+  tolerance: 1.0e-8
+  ctrm_etrm_trades:   {quantity_mt: 4, price_usd_mt: 2}
+  erp_accounting:     {amount: 2}
+  invoice_settlement: {quantity: 4, rate: 4, amount_usd: 2, contract_rate: 4}
+  bank_statements:    {amount: 2}
+  terminal_events:    {quantity_mt: 4, actual_operation_hr: 2}
+  price_feeds:        {price_usd_bbl_or_mt: 2}
+
+scale:                           # values about 1000 times off
+  ratio_band: [700, 1400]        # second evidence (a linked field): the ratio within this band, or its inverse, looks like x1000
+  quantiles: [0.05, 0.95]        # first evidence: a value far outside its group's usual range whose x1000 or /1000 falls inside it
+  outside_margin: 2.0            # "far outside": beyond this multiple of the upper (or below this fraction of the lower) quantile
+  single_evidence_max_spread: 1000   # in a group whose range (q95/q05) is wider than this, a value and its /1000 are both ordinary
+                                 # members, so one piece of evidence cannot call a slip (it needs a second)
+  low_max_spread: 50             # a too-SMALL value is flagged on one piece of evidence only where the group's range (q95/q05) is this
+                                 # narrow; in a wider group small values are ordinary (partial payments, adjustments), so it needs two
+  min_group: 8                   # rows needed to trust a group's range
+  groups:                        # table: [field, grouping columns]
+    ctrm_etrm_trades:   [[quantity_mt, [commodity, trade_type]], [price_usd_mt, [commodity, trade_type]]]
+    erp_accounting:     [[amount, [gl_account]]]
+    invoice_settlement: [[quantity, [service, unit]], [amount_usd, [service]]]
+    bank_statements:    [[amount, [currency]]]
+    terminal_events:    [[quantity_mt, []]]
+    price_feeds:        [[price_usd_bbl_or_mt, [benchmark, curve_month]]]
+  neighbour_days: 3              # price continuity: median of the same benchmark and curve this many rows either side
+
+units:
+  majority_floor: 0.6            # share of a service's rows that must agree before a minority label is called an error
+
+account_currency:
+  min_rows: 3                    # bank rows per counterparty before its billing currency is trusted
+  majority_floor: 0.9
+
+confidence:                      # per rule: change applied at or above `repair`; between `queue` and `repair` it is flagged and queued
+  standardise: 1.0
+  repair: 0.85
+  queue: 0.50
+  dedupe: 0.95
+  window: 0.97
+  period: 0.95
+  unit: 0.90
+  benchmark: 0.99
+  scale_two_evidence: 0.95
+  scale_one_evidence: 0.60
+  sign_one_evidence: 0.60
+  account_currency: 0.85
+  snapshot: 0.80

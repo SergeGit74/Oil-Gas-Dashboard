@@ -102,3 +102,52 @@ a scan). Their offsets are in `synth_spec.yaml`; scenarios that start before the
 Lags are compressed (an invoice cycle takes days, not weeks); purchase cost is not booked in the ERP; paper hedges generate no
 cash or postings; GL accounts for inspection and agency reuse the storage and freight accounts; the FX path is a seeded walk
 anchored on a configured last value; all commercial conventions are simplified and to be validated with a practitioner.
+
+## Data quality (Phase 2B, in progress)
+
+Code: `deal_finance/quality/` (S0 load, S1 standardise, S2 rules, ledger, review queue); scoring: `deal_finance/evaluation/quality_eval.py`
+(the only code that reads the truth). Settings: `deal_finance/config/quality.yaml`. Run: `python -m deal_finance.quality`.
+Built so far (checkpoint 1): load, standardise, the field-level rules, the ledger and the queue. Identifier repair, name matching,
+linkage and scan extraction follow.
+
+**Limits, stated up front**
+- **The layout parser fits my renderer only.** The scan extractor (to come) reads the one layout `synthetic/documents.py` draws. It is not
+  a general invoice reader and says nothing about real documents.
+- **The master lists come from the generator's vocabulary.** The counterparties, vendors, terminals and vessels the quality code matches
+  against are `config/vocabulary.yaml`, the same invented names that generate the data. A real lake's master data would be messier and
+  incomplete; the evaluation therefore also tests names missing from the master list.
+- **Clean-scan OCR is not the headline.** Tesseract reads the clean scans without error (716 of 716 key fields), which shows they are
+  legible and nothing more. The OCR numbers that count are on the degraded render set (to come).
+- **Everything is measured on data my generator made.** Id blocks, the FX path and the scan layout come from it, so a matcher can look
+  better than it would on real data. Headline numbers are reported without the id-sequence feature, on held-out days, and for a second seed.
+
+**The ledger** (`dq_ledger`): one row for every change or flag: `ledger_id, run_id, table, source_id, row_key, field, before, after,
+action, rule, model, confidence, evidence`. Actions: `standardise` (a format change, certain), `repair` (a value change above the
+threshold), `downgrade` (a label weakened because it cannot be trusted), `derive` (a value filled from other fields), `flag` (kept and
+marked). Nothing changes without a row; `before` is the value as it stood, numbers are written with their round-trip form, and replaying
+the changing rows over the raw text reproduces the standardised data (tested). The raw layer is checksummed before and after every run.
+
+**S1 and S2 in one line each.** S1 types the columns and puts dates, numbers, ids and text in canonical form; it never infers one field
+from another (account and currency, for instance, are left alone). S2 repairs what the data supports on its own (duplicates, units,
+benchmark, period, precision, inverted windows, scale slips, signs, internal snapshots, bank account against billing currency) and flags the rest.
+
+### Checkpoint 1 results, as ranges across five seeds
+
+Five worlds (seeds 20260101, 11, 12, 13, 14), the default 14-day baseline, scored against the truth by
+`deal_finance/evaluation/quality_report.py`; the same ranges, with the per-seed values, are in `quality_summary.json` (key `evaluation`).
+One seed is not a result, so every figure here is a minimum to maximum.
+
+| Class | realistic_rates | sample_rates (stress) |
+|---|---|---|
+| Scale slips (x1000): found | **75% to 94%** | **77% to 85%** |
+| Scale slips: precision of the flags | 94% to 100% | 100% |
+| Scale slips: corrected automatically | 25% to 39% | 18% to 30% |
+| Sign errors: found / corrected automatically | 100% / 22% to 56% | 100% / 0% to 38% |
+| Account vs currency: corrected | 83% to 100% | 87% to 95% |
+| Dates, numbers, malformed ids, periods, unit and benchmark labels, inverted windows, duplicates: found and corrected | 100% | 100% (duplicates precision 97% to 100%) |
+| False repairs (a changed cell no operator had damaged) | 0 in every seed | 0 in every seed |
+
+The scale-slip range is wide because a value whose original sits in the tail of its group cannot be told from a legitimate large
+value without a second piece of evidence, and how many such cells a seed draws is chance. The two thresholds that control it
+(`single_evidence_max_spread`, `low_max_spread`) are frozen (see `docs/VERIFICATION_LOG.md`); a higher figure has to come from new
+evidence (linked records), not from tuning them. Every proposed value on a flagged slip was right in the runs examined.
