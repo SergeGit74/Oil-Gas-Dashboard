@@ -315,9 +315,51 @@ baseline and batch days about 253 to 260, because the generator's warm-up is thi
 (2.4 to 2.6 on history, 2.4 to 2.9 on baseline and batch), so the volume follows the row count. A first load averages 4.2 to 4.9 a day;
 the baseline and batch days alone average 5.9 and 7.5 on those two seeds (6.5 over the five-seed daily runs). No row is counted twice:
 the 14 daily runs produced 105 and 83 name items, exactly the full run's items for the same days (105 and 83), with no duplicate
-items in any daily queue. Quote the steady-state figure as items per 100 rows (about 2.4 to 2.9) or per day at 250 rows a day. It is a figure for this generator's rates, not for real data. Seconds per day (5.6 to 16.5) are NOT a
+items in any daily queue. Quote the steady-state figure as items per 100 rows (about 2.4 to 2.9) or per day at 250 rows a day.
+
+**Distinct unresolved name strings (70 daily runs, 5 seeds).** The queue holds one item per row, but many items can carry the same
+string. Per day: 6.5 name items (1 to 15) and **6.0 distinct strings (1 to 14)**; distinct (string, proposed master name) pairs also 6.0.
+So only about 8% of a day's name items repeat a string already seen that day. Repetition ACROSS days (the same unknown name returning on
+later days) was not measured. **The review queue should group identical strings** (one decision for a string, applied to every row
+that carries it), which Phase 7's UI has to do; the queue as built lists rows, not strings. It is a figure for this generator's rates, not for real data. Seconds per day (5.6 to 16.5) are NOT a
 bounded-cost figure: the 42-day window covers these whole 35-day worlds.
 
 **Limits.** The window holds only what is recent: a link or a duplicate whose counterpart is older than the window is not seen (the
 linkage stage will report it as "outside window", not guess). Id support counts rows only inside the window. The state table keeps
 profiles, not groups, so the id stage has no equivalent for old records. The equivalence figures above are on one world.
+
+## Link truth (checkpoint 3b)
+
+What the generator knows about which rows belong together, written for scoring a linker. **Evaluation code only** reads it
+(`deal_finance/evaluation/truth_reader.read_links`, expanded to row pairs by `evaluation/link_truth.link_pairs`); the quality and linkage
+code must not import either.
+
+**Format.** `_truth/<day>/links.parquet`: one row per MEMBER of a linked record: `link_id, link_type, uid, table, role, share, deal_id`.
+A link between two rows is a pair of members of one group whose roles are paired as declared in `link_truth.ROLE_PAIRS`. `deal_id` is the
+deal that CREATED the row (a planted wrong-deal invoice line therefore carries the true deal, not the wrong one in its own column).
+
+| Type | Group | Roles |
+|---|---|---|
+| L1 | a trade lot and its voyage | trade_buy, trade_sell (every version), voyage_event |
+| L2 | a lot's freight trade line and its freight and demurrage invoice lines | freight_trade, invoice_line, invoice_update |
+| L3 | one invoice line | invoice_line, invoice_update ("Paid"), erp_accrual, erp_reversal, erp_invoice |
+| L4 | one bank payment (a part, if split) and the invoice lines it pays, with the share | payment, invoice_line |
+| L5 | a foreign-currency payment and its FX revaluation entry | payment, erp_fx |
+| L6 | a deal settlement bank row and the lot's trade rows (and revenue ERP rows, for a sale) | settlement, trade_buy, trade_sell, erp_revenue |
+
+Not linked: claim provisions and reallocation entries.
+
+**Additive, proved.** The links are captured from rows the generator already builds (no new random draw, no change to a row). The engine
+takes `write_links` (default on); `test_link_truth_changes_no_existing_byte` builds the same world with it off and on and checks that
+every other file (drop CSVs and scans, mess truth, anomalies, facts, locations, clean rows, baseline counts, global files) is
+byte-identical, and that the only difference is the new `links.parquet` files.
+
+**Groups are complete only once their last member day is built.** A member row is stored on the day its row is recorded, and a group's rows
+land on different days (an invoice, then its payment weeks later). A world built to day D holds the members recorded by D, so a group can
+be partial until its last member day exists. A linker must be scored as-of: only against pairs whose rows are both recorded by the day
+being scored. Mess-operator copies carry the uid of their original plus a `#dup` suffix and inherit its links.
+
+**What the links say about the generator** (checked in `test_the_generator_regularity_linkage_will_depend_on_is_stated_and_true`): a USD
+payment equals the invoices it settles to the cent; an invoice line is paid whole (share 1.0) or in two parts (0.6 and 0.4), and the
+shares of a paid line add to 1; a voyage's events and the lot's trade lines carry the same quantity. There are no short-pays and no fee
+deductions, so linkage accuracy measured against this truth is an upper bound for real data.

@@ -31,6 +31,11 @@ def read_scans(base, days=None) -> pd.DataFrame:
     return _concat(base, "scans.parquet", days)
 
 
+def read_links(base, days=None) -> pd.DataFrame:
+    """Link truth: one row per member of a linked record (link_id, link_type, uid, table, role, share, deal_id)."""
+    return _concat(base, "links.parquet", days)
+
+
 def read_clean(base, table: str, days=None) -> pd.DataFrame:
     return _concat(base, f"clean_{table}.parquet", days)
 

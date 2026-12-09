@@ -34,6 +34,7 @@ class DealRows:
     tables: dict = field(default_factory=lambda: {t: [] for t in TABLES})
     anomalies: list = field(default_factory=list)   # planted anomalies (truth)
     facts: list = field(default_factory=list)       # other truth facts (scenario components, allocations, scans)
+    links: list = field(default_factory=list)       # link truth: member rows of linked records (written only if the engine asks)
 
 
 def rng_for(seed: int, *parts) -> np.random.Generator:
@@ -114,6 +115,71 @@ class _Ids:
 
 def _ts(d: dt.date, hours: float) -> dt.datetime:
     return dt.datetime(d.year, d.month, d.day) + dt.timedelta(hours=hours)
+
+
+def _emit_links(out, deal_id: str, lots, trade_ids: dict, freight_trade: dict, headers: list, cap: dict) -> None:
+    """Link truth: member rows of linked records, from rows already built (nothing is drawn). Types:
+    L1 trade lot <-> voyage; L2 freight trade line <-> freight and demurrage invoice lines; L3 invoice line <-> its ERP accrual,
+    reversal and invoice posting (and its later "Paid" status updates); L4 bank payment <-> the invoice lines it pays (with the
+    share of each line); L5 bank payment <-> its FX revaluation ERP entry; L6 deal settlement bank row <-> the lot's trade rows
+    (and the revenue ERP rows, for a sale). Claims, provisions and reallocations are not linked here."""
+    T = out.tables["ctrm_etrm_trades"]
+    V = out.tables["terminal_events"]
+
+    def member(link_id, ltype, role, row, share=None):
+        out.links.append({"link_id": link_id, "link_type": ltype, "uid": row["_uid"], "table": row["_uid"].split("|")[0],
+                          "role": role, "share": None if share is None else float(share), "deal_id": deal_id})
+
+    for lot in lots:
+        i = lot["no"]
+        lid = f"L1|{deal_id}|{i}"
+        for side in ("buy", "sell"):
+            for r in T:
+                if r["trade_id"] == trade_ids[(i, side)]:
+                    member(lid, "L1", f"trade_{side}", r)
+        for r in V:
+            if r["voyage_id"] == lot["voyage"]:
+                member(lid, "L1", "voyage_event", r)
+        lid2 = f"L2|{deal_id}|{i}"
+        for r in T:
+            if r["trade_id"] == freight_trade[i]:
+                member(lid2, "L2", "freight_trade", r)
+        for h in headers:
+            if h["service"] in ("Freight", "Demurrage"):
+                for ln in h["lines"]:
+                    if ln["lot"] == i:
+                        member(lid2, "L2", "invoice_line", ln["row"])
+                        for u in cap["upd"].get(ln["row"]["_uid"], []):
+                            member(lid2, "L2", "invoice_update", u)
+    for h in headers:
+        for ln in h["lines"]:
+            uid = ln["row"]["_uid"]
+            lid = f"L3|{uid}"
+            member(lid, "L3", "invoice_line", ln["row"])
+            for u in cap["upd"].get(uid, []):
+                member(lid, "L3", "invoice_update", u)
+            acc, rev, er = cap["erp3"].get(uid, (None, None, None))
+            for role, r in (("erp_accrual", acc), ("erp_reversal", rev), ("erp_invoice", er)):
+                if r is not None:
+                    member(lid, "L3", role, r)
+    for brow, lines, share in cap["pay"]:
+        lid = f"L4|{brow['_uid']}"
+        member(lid, "L4", "payment", brow, share)
+        for ln_row in lines:
+            member(lid, "L4", "invoice_line", ln_row, share)
+    for brow, fxr in cap["fx"]:
+        lid = f"L5|{brow['_uid']}"
+        member(lid, "L5", "payment", brow)
+        member(lid, "L5", "erp_fx", fxr)
+    for brow, lot_no, side in cap["settle"]:
+        lid = f"L6|{brow['_uid']}"
+        member(lid, "L6", "settlement", brow)
+        for r in T:
+            if r["trade_id"] == trade_ids[(lot_no, side)]:
+                member(lid, "L6", f"trade_{side}", r)
+        if side == "sell":
+            for r in cap["rev"].get(lot_no, []):
+                member(lid, "L6", "erp_revenue", r)
 
 
 def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenario: str | None = None,
@@ -270,6 +336,9 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
                 "bank_statements": lambda: row["bank_txn_id"],
                 "terminal_events": lambda: f"{row['voyage_id']}-{row['event']}-{row['status']}"}[table]()
 
+    # capture-only (no random draw, no change to any row): the generator's own hidden links, emitted as link truth at the end
+    link_cap = {"rev": {}, "upd": {}, "erp3": {}, "pay": [], "fx": [], "settle": []}
+
     # ---------- trades ----------
     def trade_row(trade_id, ttype, cp, qty_, price, basis, win, status, rec, tag=""):
         return add("ctrm_etrm_trades", {
@@ -353,11 +422,13 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
         d0 = at_work(d0, "erp")
         r = erp(d0, "Revenue", "Revenue", lot["qty"] * s["prov"], "C", "USD", cc=cc_rev)
         r["vendor_customer"] = customer
+        link_cap["rev"].setdefault(lot["no"], []).append(r)
         if s["floating"] and s["final"] != s["prov"]:
             adj = lot["qty"] * (s["final"] - s["prov"])
             r2_ = erp(at_work(s["fdate"], "erp"), "Revenue", "Revenue", abs(adj),
                       "C" if adj > 0 else "D", "USD", cc=cc_rev, tag=":adj")
             r2_["vendor_customer"] = customer
+            link_cap["rev"].setdefault(lot["no"], []).append(r2_)
 
     # ---------- accruals ----------
     accruals = {}   # (service, lot) -> (doc, amount_foreign, ccy)
@@ -528,15 +599,18 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
             ln["foreign"], ln["fx_inv"] = foreign, fx_inv
             post_day = h["rec"] if not ln["shift"] else h["rec"] + dt.timedelta(days=35)
             key = (h["service"], ln["lot"])
+            acc_row = rev_row = None
             if key in accruals and h["tag"] == "":
                 doc, f_amt, c_, _row = accruals.pop(key)
                 rev = erp(h["rec"], h["service"], f"{_row['description']}", f_amt, "C", c_, doc=f"{doc}-REV", tag=":rev")
                 rev["vendor_customer"] = h["vendor"]
+                acc_row, rev_row = _row, rev
             desc = f"Final {h['service'].lower()} invoice"
             er = erp(post_day, h["service"], desc, foreign, "D", h["ccy"], rec=post_day, deal=ln["deal"], tag=":inv")
             er["vendor_customer"] = h["vendor"]
             ln["erp_row"] = er
             er["_ref"] = row["_uid"]          # hidden link used by tests: the invoice line this posting books
+            link_cap["erp3"][row["_uid"]] = (acc_row, rev_row, er)
 
     # ---------- payments ----------
     pay_dates = []
@@ -552,7 +626,7 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
         """pairs: (foreign_amount, fx_invoice, currency). Posts the USD revaluation between invoice and payment rates."""
         total = sum(f * (fx_at(c_, day) - fxi) for f, fxi, c_ in pairs)
         if abs(total) >= 0.005:
-            erp(day, "FX", "FX revaluation", abs(total), "D" if total > 0 else "C", "USD", tag=":fx")
+            return erp(day, "FX", "FX revaluation", abs(total), "D" if total > 0 else "C", "USD", tag=":fx")
 
     pay_headers = sorted([h for h in headers], key=lambda h: (h["vendor"], h["rec"]))
     groups = {}
@@ -584,15 +658,20 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
                 brow = bank(day, stmt_lag, c_, amounts[n], "D", vend, "INV settlement")
                 brow["_pays"] = [ln["row"]["_uid"] for h in unit for ln in h["lines"]]   # hidden link used by tests
                 brow["_share"] = share
+                fxr = None
                 if c_ != "USD":
-                    fx_reval(day, [(ln["foreign"] * share, ln["fx_inv"], c_) for h in unit for ln in h["lines"]])
+                    fxr = fx_reval(day, [(ln["foreign"] * share, ln["fx_inv"], c_) for h in unit for ln in h["lines"]])
+                link_cap["pay"].append((brow, [ln["row"] for h in unit for ln in h["lines"]], share))
+                if fxr is not None:
+                    link_cap["fx"].append((brow, fxr))
                 paid_done = brow["_rec"]
             pay_dates.append(paid_done)
             for h in unit:   # status update: the invoice system learns it is paid
                 for ln in h["lines"]:
                     upd = dict(ln["row"])
                     upd["payment_status"] = "Paid"
-                    add("invoice_settlement", upd, paid_done, kind="status_update", tag=f":{paid_done.isoformat()}")
+                    u_row = add("invoice_settlement", upd, paid_done, kind="status_update", tag=f":{paid_done.isoformat()}")
+                    link_cap["upd"].setdefault(ln["row"]["_uid"], []).append(u_row)
 
     # purchase payment and sale receipt per lot
     for lot in lots:
@@ -609,6 +688,7 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
             for n, part in enumerate(parts):
                 d2 = day if n == 0 else place(rng, spec, day + dt.timedelta(days=_i(rng, 3, 8)), "bank")
                 brow = bank(d2, _i(rng, *lcfg["bank_statement_lag"]) * (not is_term), "USD", part, drcr, cp, ref)
+                link_cap["settle"].append((brow, lot["no"], side))
                 receipts.append(brow["_rec"])
 
     # ---------- claims ----------
@@ -656,4 +736,5 @@ def build_deal(ctx: Ctx, idx: int, created: dt.date, forced: tuple = (), scenari
         for lot in lots:
             trade_row(freight_trade[lot["no"]], "Freight", vendor["Freight"], lot["qty"], fr_final, "Fixed", (created, created),
                       "Amended", freight_header["rec"], tag=":amended")
+    _emit_links(out, deal_id, lots, trade_ids, freight_trade, headers, link_cap)
     return out

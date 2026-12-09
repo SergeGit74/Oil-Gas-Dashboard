@@ -21,6 +21,8 @@ ANOMALY_SCHEMA = pa.schema([("drop_date", pa.string()), ("anomaly_id", pa.string
                             ("uids", pa.string()), ("locations", pa.string()), ("detail", pa.string())])
 SCAN_SCHEMA = pa.schema([("drop_date", pa.string()), ("file", pa.string()), ("doc_type", pa.string()), ("key", pa.string()),
                          ("fields", pa.string())])
+LINK_SCHEMA = pa.schema([("drop_date", pa.string()), ("link_id", pa.string()), ("link_type", pa.string()), ("uid", pa.string()),
+                         ("table", pa.string()), ("role", pa.string()), ("share", pa.float64()), ("deal_id", pa.string())])
 
 
 def _atomic_write_table(table: pa.Table, path: Path) -> None:
@@ -43,6 +45,12 @@ class TruthWriter:
 
     def write_global(self, name: str, obj) -> None:
         _atomic_write_text(json.dumps(obj, indent=2, sort_keys=True, default=str), self.base / f"{name}.json")
+
+    def write_links(self, day, links: list) -> None:
+        """Link truth for the rows recorded on `day` (one member row per linked row). A separate file: nothing else is touched."""
+        iso = day.isoformat()
+        rows = [{"drop_date": iso, **m} for m in links]
+        _atomic_write_table(pa.Table.from_pylist(rows, schema=LINK_SCHEMA), self.base / iso / "links.parquet")
 
     def write_drop(self, day, mess_rows: list, anomalies: list, facts: list, clean_rows: dict, scans: list,
                    row_numbers: dict, locations: dict) -> None:

@@ -73,7 +73,7 @@ def dashboard_price_provider(store=None):
 
 class Engine:
     def __init__(self, spec: Spec | None = None, seed: int | None = None, synth_root=None, registry_root=None,
-                 real_price_provider=None):
+                 real_price_provider=None, write_links: bool = True):
         from deal_finance.settings import seed as default_seed
 
         self.spec = spec or load_spec()
@@ -82,6 +82,7 @@ class Engine:
         self.reg = Path(registry_root) if registry_root else registry_dir()
         self.truth = TruthWriter(self.root / "_truth")
         self.real_prices = real_price_provider
+        self.write_links = bool(write_links)       # link truth is additive: False reproduces the old truth store exactly
         self._world: World | None = None
         self._baseline: dict | None = None
 
@@ -265,6 +266,8 @@ class Engine:
         folder.parent.mkdir(parents=True, exist_ok=True)
         folder_tmp.rename(folder)
         self.truth.write_drop(day, log.rows, clean.anomalies, facts, clean_rows, scans_truth, row_numbers, locations)
+        if self.write_links:
+            self.truth.write_links(day, clean.links)
         if day == self.ensure_baseline()["history_start"]:
             self.truth.write_global("weekday_multipliers", {"tables": spec["weekday_multipliers"], "profile": spec.profile,
                                                             "seed": self.seed, "fingerprint": spec.fingerprint})

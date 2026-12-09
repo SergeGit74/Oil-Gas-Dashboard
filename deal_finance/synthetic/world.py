@@ -28,6 +28,7 @@ class CleanDrop:
     tables: dict = field(default_factory=lambda: {t: [] for t in ALL_TABLES})
     anomalies: list = field(default_factory=list)
     facts: list = field(default_factory=list)
+    links: list = field(default_factory=list)
 
 
 def _poisson(rng, lam: float) -> int:
@@ -198,6 +199,7 @@ class World:
                 for t, items in rows.tables.items():
                     out.tables[t].extend(r for r in items if lands_here(r["_rec"]))
                 uid_day = {r["_uid"]: r["_rec"] for items in rows.tables.values() for r in items}
+                out.links.extend(m for m in rows.links if lands_here(uid_day.get(m["uid"], d)))
                 for a in rows.anomalies:
                     if lands_here(min((uid_day[u] for u in a["uids"] if u in uid_day), default=d)):
                         out.anomalies.append(a)
