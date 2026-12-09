@@ -600,6 +600,128 @@ def assign_payments(rec: dict, cfg: dict, p4: Problem, res4: dict) -> tuple:
     return links, unlinked, dict(stats)
 
 
+def split_settlements(p6: Problem, res6: dict, links: list, unlinked: list) -> tuple:
+    """L6 partial receipts: settlements the exact pass left unlinked are taken in pairs (same party and direction) whose SUM
+equals a set of
+    OPEN trade lines (not already linked), by meet-in-the-middle with the same cap; a single settlement may also equal the sum
+    of several open
+    lines. Candidate logic only: no frozen number changes. Returns (new links, still-unlinked records, counts)."""
+    cfg = p6.cfg
+    lk = cfg["linkage"]
+    cap, nsol = int(lk["subset_sum_cap"]), int(lk["subset_solutions_counted"])
+    lo_b, hi_b = p6.band
+    centre = (lo_b + hi_b) / 2
+    left, right = p6.left, p6.right
+    idx_of = {k: i for i, k in enumerate(left["rec_key"])}
+    taken = {x["right_record"] for x in links if not x["inherited"]}
+    todo = sorted(
+        (idx_of[u["record"]] for u in unlinked if u["link_type"] == "L6" and u["record"] in idx_of),
+        key=lambda i: (p6.left_date[i], i),
+    )
+    stats = Counter()
+    new_links: list = []
+    done: set = set()
+
+    def open_candidates(i_party, earlier, target):
+        cand = [
+            j
+            for j in range(len(right))
+            if right.iloc[j]["rec_key"] not in taken
+            and p6.r_name[j] == i_party
+            and lo_b <= (earlier - p6.right_date[j]) <= hi_b
+            and p6.r_cents[j] <= target
+        ]
+        stats["max_candidates"] = max(stats["max_candidates"], len(cand))
+        return truncate_nearest(cand, [abs((earlier - p6.right_date[j]) - centre) for j in cand], cap)
+
+    def make(members_left, shares, members_right, ambiguous, extra_reason):
+        for i, share in zip(members_left, shares):
+            lrow = left.iloc[i]
+            diag = []
+            for j in members_right:
+                k = int(_deal_level(p6.l_deal[i : i + 1], p6.r_deal[j : j + 1])[0, 0])
+                code = fs.codes_from_levels([np.array([0]), np.array([0]), np.array([0]), np.array([k])], p6.levels)[0]
+                diag.append((res6["p_em"][code], res6["p_fb"][code], res6["p_used"][code], k))
+            conflict = any(d[3] == 2 for d in diag)
+            missing = any(d[3] == 1 for d in diag)
+            reasons = (
+                ([extra_reason] if extra_reason else [])
+                + (["the deal id conflicts with a linked trade line"] if conflict else [])
+                + (["two different sets of trade lines give the same amount"] if ambiguous else [])
+            )
+            for j, d in zip(members_right, diag):
+                rrow = right.iloc[j]
+                side, row = _later(lrow, rrow)
+                new_links.append(
+                    _link(
+                        "L6",
+                        lrow,
+                        rrow,
+                        left_table="bank_statements",
+                        left_source_id=lrow["source_id"],
+                        right_table="ctrm_etrm_trades",
+                        right_source_id=rrow["source_id"],
+                        recorded_on=row["recorded_at"],
+                        band="review" if reasons else "auto",
+                        reason="; ".join(reasons),
+                        p_em=float(min(x[0] for x in diag)),
+                        p_fallback=float(min(x[1] for x in diag)),
+                        p_used=float(min(x[2] for x in diag)),
+                        estimator=res6["fit"]["estimator"],
+                        margin=None,
+                        pattern="000" + ("1" if missing else "2" if conflict else "0"),
+                        deal_conflict=conflict,
+                        deal_missing=missing,
+                        share=float(share),
+                        subset_size=len(members_right),
+                        ambiguous=ambiguous,
+                        carrier=side,
+                    )
+                )
+
+    # a single settlement equal to the sum of several open trade lines
+    for i in todo:
+        cand, cut = open_candidates(p6.l_name[i], p6.left_date[i], int(p6.l_cents[i]))
+        stats["cap_hits_single"] += int(cut)
+        sols = subset_sum([int(p6.r_cents[j]) for j in cand], int(p6.l_cents[i]), nsol) if len(cand) > 1 else []
+        sols = [s for s in sols if len(s) > 1]
+        if sols:
+            members = [cand[k] for k in sols[0]]
+            amb = len(sols) > 1
+            make([i], [1.0], members, amb, "")
+            stats["multi"] += 1
+            stats["ambiguous"] += int(amb)
+            done.add(i)
+            if not amb:
+                taken.update(right.iloc[j]["rec_key"] for j in members)
+    # a part of a split: two unlinked settlements of one party and direction whose SUM equals a set of open trade lines
+    for a in todo:
+        if a in done:
+            continue
+        found = []
+        for b in todo:
+            if b <= a or b in done or p6.l_name[a] != p6.l_name[b]:
+                continue
+            tgt = int(p6.l_cents[a] + p6.l_cents[b])
+            cand, cut = open_candidates(p6.l_name[a], min(p6.left_date[a], p6.left_date[b]), tgt)
+            stats["cap_hits_split"] += int(cut)
+            sols = subset_sum([int(p6.r_cents[j]) for j in cand], tgt, nsol) if cand else []
+            if sols:
+                found.append((b, [cand[k] for k in sols[0]], len(sols) > 1, tgt))
+        if found:
+            b, members, amb, tgt = found[0]
+            amb = amb or len(found) > 1
+            make([a, b], [p6.l_cents[a] / tgt, p6.l_cents[b] / tgt], members, amb, "")
+            stats["split"] += 2
+            stats["ambiguous"] += int(amb)
+            done.update([a, b])
+            if not amb:
+                taken.update(right.iloc[j]["rec_key"] for j in members)
+    still = [u for u in unlinked if not (u["link_type"] == "L6" and u["record"] in idx_of and idx_of[u["record"]] in done)]
+    stats["unexplained"] = sum(1 for u in still if u["link_type"] == "L6")
+    return new_links, still, dict(stats)
+
+
 def _all_unlinked(ltype: str, left: pd.DataFrame, table: str) -> list:
     """Every left record is unlinked when the other side is empty (in a daily run: the counterpart may be outside the window)."""
     return [
@@ -670,10 +792,18 @@ def run_linkage(std: dict, cfg: dict, ledger, queue, fx_table: pd.DataFrame, del
         p.prepare()
         res = score(p)
         links, unlinked = form_pair_links(p, res, tables)
+        extra = None
+        if name == "L6":
+            more, unlinked, extra = split_settlements(p, res, links, unlinked)
+            links = links + more
         all_links += links
         all_unlinked += unlinked
         bands[name] = p.band
         summary[name] = _type_summary(p, res, links, unlinked)
+        if extra is not None:
+            summary[name]["assignment"] = extra
+            summary[name]["subset_sum_cap"] = int(lk["subset_sum_cap"])
+            summary[name]["cap_hits"] = extra.get("cap_hits_single", 0) + extra.get("cap_hits_split", 0)
         if name == "L3":
             summary[name]["fx"] = p.fx_info
     pay, ep = rec["payments"], rec["postings"]

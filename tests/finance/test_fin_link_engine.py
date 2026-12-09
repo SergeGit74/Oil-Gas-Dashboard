@@ -321,3 +321,57 @@ def test_a_daily_run_with_links_returns_only_the_days_links_and_reports_the_wind
     print("DAILY-VS-FULL links on", day, ": full", len(f), "daily", len(d), "same", same)
     assert same / max(1, len(f)) >= 0.6
 
+
+# ---- L6 split receipts ------------------------------------------------------------------------------------------------------------
+
+def trade(tid, party, qty, price, ttype="Physical Sale", date="2026-09-01", deal="DL-1001"):
+    return {"trade_id": tid, "deal_id": deal, "trade_date": date, "trade_type": ttype, "commodity": "Naphtha", "counterparty": party,
+            "quantity_mt": str(qty), "price_usd_mt": f"{price:.2f}", "pricing_basis": "Fixed", "status": "Settled"}
+
+
+def settle(txn, party, amount, date="2026-09-12", dc="C", deal="DL-1001"):
+    return {"value_date": date, "bank_txn_id": txn, "account": "USD-OPER", "currency": "USD", "debit_credit": dc, "amount": f"{amount:.2f}",
+            "counterparty": party, "reference": "Deal settlement", "deal_id": deal}
+
+
+def test_l6_a_split_receipt_links_both_parts_to_the_trade_line_and_an_exact_receipt_still_links_alone():
+    trades = [trade("TR-1", "Buyer Co", 10000, 500.00), trade("TR-2", "Buyer Co", 4000, 450.00), trade("TR-3", "Other Co", 3000, 400.00)]
+    settles = [settle("S-1", "Buyer Co", 1800000.00),                                   # TR-2 whole
+               settle("S-2", "Buyer Co", 3500000.00, date="2026-09-12"), settle("S-3", "Buyer Co", 1500000.00, date="2026-09-16"),   # TR-1 in two parts
+               settle("S-4", "Other Co", 777.00)]                                        # nothing explains it
+    _, _, queue, res = link({"ctrm_etrm_trades": trades, "bank_statements": settles})
+    df = res["links"]
+    df = df[df["link_type"] == "L6"]
+    for_ = lambda rec: sorted(df[df["left_record"] == rec]["right_record"])  # noqa: E731
+    assert for_("BANK|S-1") == ["TRD|TR-2"]
+    assert for_("BANK|S-2") == for_("BANK|S-3") == ["TRD|TR-1"]
+    assert set(df[df["left_record"].isin(["BANK|S-2", "BANK|S-3"])]["band"]) == {"auto"}
+    sh = {r: float(df[df["left_record"] == r]["share"].iloc[0]) for r in ("BANK|S-2", "BANK|S-3")}
+    assert sh["BANK|S-2"] == pytest.approx(0.7) and sh["BANK|S-3"] == pytest.approx(0.3)
+    assert "BANK|S-4" in {u["record"] for u in res["unlinked"].to_dict("records")}
+    a = res["summary"]["L6"]["assignment"]
+    assert a["split"] == 2 and a["unexplained"] == 1 and "cap_hits" in res["summary"]["L6"] and a["ambiguous"] == 0
+    assert any(q["kind"] == "unlinked" and q["field"] == "link:L6" for q in queue.rows)
+
+
+def test_l6_two_open_trade_lines_that_give_the_same_split_sum_make_a_review_link_and_consume_nothing():
+    trades = [trade("TR-1", "Buyer Co", 1000, 500.00), trade("TR-2", "Buyer Co", 1000, 500.00)]       # two equal lines of 500,000
+    settles = [settle("S-1", "Buyer Co", 350000.00), settle("S-2", "Buyer Co", 150000.00, date="2026-09-15")]
+    _, _, _, res = link({"ctrm_etrm_trades": trades, "bank_statements": settles})
+    df = res["links"]
+    df = df[df["link_type"] == "L6"]
+    # the first solution is carried as a provisional REVIEW link (one line per settlement); the other equal line is not linked or consumed
+    assert len(df) == 2 and set(df["band"]) == {"review"} and df["ambiguous"].all() and df["right_record"].nunique() == 1
+    assert res["summary"]["L6"]["assignment"]["ambiguous"] >= 1
+
+
+def test_l6_a_trade_line_already_linked_is_not_reused_by_a_split_pair():
+    trades = [trade("TR-1", "Buyer Co", 1000, 500.00)]
+    settles = [settle("S-1", "Buyer Co", 500000.00), settle("S-2", "Buyer Co", 350000.00, date="2026-09-13"),
+               settle("S-3", "Buyer Co", 150000.00, date="2026-09-15")]
+    _, _, _, res = link({"ctrm_etrm_trades": trades, "bank_statements": settles})
+    df = res["links"]
+    df = df[(df["link_type"] == "L6") & (df["band"] == "auto")]
+    assert set(df["left_record"]) == {"BANK|S-1"}                                              # S-2 + S-3 would also sum to TR-1: it is taken
+    assert {u["record"] for u in res["unlinked"].to_dict("records")} >= {"BANK|S-2", "BANK|S-3"}
+

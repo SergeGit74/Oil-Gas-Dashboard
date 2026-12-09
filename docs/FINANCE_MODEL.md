@@ -450,6 +450,12 @@ payment); meet-in-the-middle with a cap of 20 candidates, two solutions counted 
 a split is completed by a second payment whose sum matches the set (candidates are taken relative to the EARLIER payment). **Every cap hit is
 counted** (`assignment.cap_hits_single`, `cap_hits_split`, `max_candidates`). A payment nothing explains is unlinked and queued.
 
+**L6 split receipts reuse the same assignment.** A settlement the exact pass could not link is tried, over OPEN trade lines (not already
+linked), as the sum of several lines, and in pairs: two unlinked settlements of one party and direction whose SUM equals a set of open lines
+(candidates taken relative to the EARLIER of the two, same cap of 20 and two solutions counted). A unique split with a unique partner is AUTO,
+as for payments; an ambiguous one is REVIEW and consumes nothing. Candidate logic only: no frozen number changed. Counts on the exploration
+world (not correctness): unlinked settlements fell from 97 to 59, 38 settlements (19 split pairs) were linked, no cap hit.
+
 **Records, not rows.** A trade's amendments, an invoice line and its "Paid" update, a voyage's events are one candidate. A duplicate (exact or
 near) of a row inherits the links of its original's record (`inherited` links, on the duplicate's own row; tested on a real run); a
 duplicate is never linked as an original.
