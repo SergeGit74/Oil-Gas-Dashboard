@@ -155,3 +155,21 @@ def test_the_checkpoint_2_thresholds_are_frozen():
                           "deal_edit_distance_max": 2}
     assert cfg["deals"] == {"min_fields_agree": 3, "margin_fields": 1, "suspicious_max_agree": 1, "window_days": 90}
     assert cfg["names"] == {"accept_score": 92, "accept_margin": 8, "review_floor": 75}
+
+
+def test_the_checkpoint_3c_linkage_numbers_are_frozen():
+    """Fixed before any linkage scoring (docs/VERIFICATION_LOG.md, row 22). Changing one needs a new dated entry and its own commit."""
+    from deal_finance.settings import load_yaml
+    lk = load_yaml("quality.yaml")["linkage"]
+    assert lk["link_records_not_rows"] is True
+    assert (lk["auto_link_probability"], lk["review_floor"], lk["runner_up_margin"]) == (0.95, 0.50, 0.20)
+    assert (lk["em_max_iterations"], lk["em_sanity_max_implied_links_ratio"]) == (300, 1.5)
+    assert lk["fallback_priors"] == {"amount": 0.95, "name": 0.97, "date": 0.98, "deal_agree": 0.90, "deal_missing": 0.07,
+                                     "deal_conflict": 0.03}
+    assert lk["lag_band_percentiles"] == [0.5, 99.5]
+    assert (lk["subset_sum_cap"], lk["subset_solutions_counted"]) == (20, 2)
+    assert lk["candidates"] == {"open_only": True, "amount_not_above_payment": True}
+    fx = lk["fx"]
+    assert (fx["reference"], fx["bias"], fx["tolerance_floor"], fx["tolerance_spread_multiple"]) == ("market_assumptions", "median", 0.001, 3)
+    assert fx["spread"] == "1.4826 x MAD"
+

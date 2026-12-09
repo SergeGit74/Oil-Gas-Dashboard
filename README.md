@@ -149,6 +149,19 @@ tests/                    offline pytest suite
 docs/REFERENCE.md         full design notes, settings and known gaps
 ```
 
+## Deal finance: synthetic data, data quality and linkage (work in progress)
+
+`deal_finance/` is a separate package built on a **synthetic** generator (invented counterparties, vendors and amounts; no real
+transaction data). It cleans the generated source tables (formats, duplicates, units, identifiers, deal ids, names) and links records
+across them (invoice line to ERP posting, bank payment to postings, settlement to trade, trade to voyage). Everything it reports is
+measured on that generator's data, whose payments are exact and tidy (no short-pays, no fee deductions), so the figures are an upper
+bound for real data, not an estimate of it. Details, results and limits: `docs/FINANCE_MODEL.md`; defects found along the way:
+`docs/VERIFICATION_LOG.md`.
+
+How linkage reports confidence: **the stated probabilities are diagnostics**. A link is made, or sent to review, by **rules** (the amount,
+the party name and the date lag must agree, with a margin over the best other record); the probability is reported next to it but never
+promotes a link. **No calibration is claimed** unless the scoring step measures precision per band and supports it.
+
 ## Data sources and terms
 
 EIA (free API), GDELT (free), headlines gathered by the Apify actor `topsail/compliant-commodity-intel`, search results from Serper, models from Anthropic, embeddings from Voyage AI, and quotes from Twelve Data or Yahoo Finance if enabled. You must have your own access to each service and comply with its terms. No keys, accounts or data are provided with this project.

@@ -112,3 +112,31 @@ daily:
     plus 21 history days). Longest p99 record span 27.53 days (trade lines across their amendments, seed 12, realistic_rates);
     longest single span 34 days. 27.53 x 1.5 = 41.3, rounded up to 42. The lags come from the synthetic generator's settings
     (payment lag, slow payment, partial payments, record lags): they say nothing about real payment behaviour.
+
+# ---- linkage (checkpoint 3c) ----
+# FROZEN before any linkage scoring (docs/VERIFICATION_LOG.md, "Frozen thresholds, checkpoint 3c"), pinned by a test. Bands are
+# RULE-GATED first: an auto-link needs the amount, the party name and the date lag to agree (the deal id is evidence, never required; a
+# conflicting ESTABLISHED deal id is flagged, never changed). The probabilities below are DIAGNOSTICS: reported per link and per band,
+# never used to promote a link, and no "calibrated" claim is made unless the scoring step measures it.
+linkage:
+  link_records_not_rows: true          # versions of a record (a trade's amendments, an invoice line and its Paid update) are one candidate
+  auto_link_probability: 0.95          # diagnostic band edge: the stated probability at or above which a link is reported as "auto"
+  review_floor: 0.50                   # diagnostic band edge: between this and auto_link_probability a link is reported as "review"
+  runner_up_margin: 0.20               # an auto-link needs this margin over the best OTHER record (distinct records, not versions)
+  em_max_iterations: 300
+  em_sanity_max_implied_links_ratio: 1.5   # EM is used only if its implied number of true links is at most this multiple of the left rows;
+                                           # otherwise the fixed fallback priors are used and the run says so (measured: L4 1.03 passes, L3 1.59, L6 3.9, L1 3.5 fail)
+  fallback_priors: {amount: 0.95, name: 0.97, date: 0.98, deal_agree: 0.90, deal_missing: 0.07, deal_conflict: 0.03}
+  lag_band_percentiles: [0.5, 99.5]    # the date-lag band: central 99% of lags among pairs that agree on amount and name
+  subset_sum_cap: 20                   # meet-in-the-middle over at most this many open candidates; a longer list is truncated to the nearest
+                                       # in time and COUNTED as a cap hit (per stage, in the run summary and the manifest)
+  subset_solutions_counted: 2          # stop after this many equal-sum subsets: two means "ambiguous"
+  candidates: {open_only: true, amount_not_above_payment: true}   # not already linked, inside the lag band, amount <= the payment
+  fx:
+    reference: market_assumptions       # the market layer's FX table, as-of lookup (rate_choice: invoice -> invoice_date)
+    unambiguous_pair_rule: vendor, deal and lag band agree; exactly one candidate each way
+    bias: median                        # of (implied / reference - 1) over the unambiguous foreign-currency pairs, per currency
+    spread: 1.4826 x MAD                # robust: the p99 rule was tried and rejected, it measures damaged amounts (log row 22)
+    tolerance_floor: 0.001
+    tolerance_spread_multiple: 3        # tolerance = max(floor, 3 x spread), applied to the bias-corrected error
+

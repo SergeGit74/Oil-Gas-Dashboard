@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from deal_finance.linkage.engine import run_linkage
 from deal_finance.quality.deals import resolve_deals
 from deal_finance.quality.ids import repair_ids
 from deal_finance.quality.ledger import Ledger
@@ -36,7 +37,8 @@ def quality_config() -> dict:
 
 def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: str | None = None, cfg: dict | None = None,
                 use_sequence: bool = False, master: list | None = None, stages: tuple = ("names", "ids", "deals"),
-                mode: str = "full", day=None, state_path=None, window_days: int | None = None, write_state: bool = True) -> dict:
+                mode: str = "full", day=None, state_path=None, window_days: int | None = None, write_state: bool = True,
+                fx_table=None) -> dict:
     """Returns {'std', 'raw', 'ledger', 'queue', 'summary', 'manifest'}; writes files when out_dir is given.
 
     mode="full": every drop. mode="daily" with `day`: loads only the drops in [day - window_days, day]; the window rows are
@@ -45,6 +47,11 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
     queue. With
     `state_path` the deal profiles come from the per-deal state table, which is then updated with the day (idempotent, and skipped
     when write_state is False).
+
+    "links" in `stages` adds the linkage stage (opt-in: it needs an FX reference table; `fx_table` is the market layer's table,
+    and when
+    it is None one is built from the configured default seed, which is INDEPENDENT of a generated world unless the seeds
+    coincide).
 
     use_sequence turns on the id-numbering feature (ablation only: the headline numbers are without it). `master` replaces the
     master name list (the missing-from-master tests). `stages` chooses which checkpoint 2 stages run after the field rules."""
@@ -91,6 +98,19 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
             stage_counts["deals"] = resolve_deals(std, cfg, ledger, queue, state, day if daily else None)
             st.rows_out = rows_total(std, True)
             st.extra["profiles_from_state"] = state is not None
+    link_out = None
+    if "links" in stages:
+        with manifest.stage("s4_linkage", rows_total(std, True), ledger, queue) as st:
+            link_out = run_linkage(std, cfg, ledger, queue, fx_table if fx_table is not None else default_fx_table(std),
+                                   day if daily else None, span[0] if daily else None)
+            st.rows_out = int(len(link_out["links"]))
+            keep = ("estimator", "em_ratio", "auto", "review", "unlinked", "pairs", "seconds", "cap_hits", "lag_band")
+            st.extra["linkage"] = {
+                k: ({kk: vv for kk, vv in v.items() if kk in keep} if isinstance(v, dict) else v)
+                for k, v in link_out["summary"].items()
+            }
+        counted = ("inherited_links", "outside_window_possible")
+        stage_counts["links"] = {k: v for k, v in link_out["summary"].items() if k in counted}
     if raw_hash != {t: int(pd.util.hash_pandas_object(df.astype(str), index=False).sum()) for t, df in raw.items()}:
         raise RawLayerChanged("a raw frame changed during the run")
     after = raw_checksum(synth_root, span)
@@ -101,6 +121,10 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
             prefix = f"{day.isoformat()}/"
             ledger.rows = [r for r in ledger.rows if r["source_id"].startswith(prefix)]
             queue.rows = [r for r in queue.rows if r["source_id"].startswith(prefix)]
+            if link_out is not None:
+                link_out["links"] = link_out["links"][link_out["links"]["recorded_on"] == day].reset_index(drop=True)
+                un = link_out["unlinked"]
+                link_out["unlinked"] = un[un["recorded_at"] == day].reset_index(drop=True) if len(un) else un
             std = {t: df[df["recorded_at"] == day].reset_index(drop=True) for t, df in std.items()}
             raw = {t: df[df["recorded_at"] == day].reset_index(drop=True) for t, df in raw.items()}
             st.rows_out = rows_total(std)
@@ -117,6 +141,8 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
                "ledger_rows": len(ledger.rows), "ledger_rows_after_standardise": n_after_s1, "review_items": len(queue.rows),
                "by_rule_action": {f"{r}|{a}": n for (r, a), n in sorted(by_rule.items())},
                "review_by_kind": dict(Counter(r["kind"] for r in queue.rows))}
+    if link_out is not None:
+        summary["linkage"] = link_out["summary"]
     manifest_dict = manifest.to_dict()
     summary["manifest"] = manifest_dict
     if out_dir is not None:
@@ -128,5 +154,22 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
         ledger.write(out / "dq_ledger.parquet")
         queue.write(out / "review_queue.parquet")
         (out / "quality_summary.json").write_text(json.dumps(summary, indent=2, sort_keys=True), encoding="utf-8")
-        (out / "run_manifest.json").write_text(json.dumps(manifest_dict, indent=2, sort_keys=True), encoding="utf-8")
-    return {"std": std, "raw": raw, "ledger": ledger, "queue": queue, "summary": summary, "manifest": manifest_dict}
+        (out / "run_manifest.json").write_text(json.dumps(manifest_dict, indent=2, sort_keys=True, default=str), encoding="utf-8")
+        if link_out is not None:
+            link_out["links"].to_parquet(out / "dq_links.parquet", engine="pyarrow", index=False)
+            link_out["unlinked"].to_parquet(out / "dq_unlinked.parquet", engine="pyarrow", index=False)
+    return {"std": std, "raw": raw, "ledger": ledger, "queue": queue, "summary": summary, "manifest": manifest_dict,
+            "links": link_out}
+
+
+def default_fx_table(std: dict):
+    """The market layer's FX table over the data's dates, from the configured default seed (an independent reference: see
+run_quality)."""
+    import datetime as _dt
+
+    from deal_finance.assumptions import market_assumptions as ma
+    from deal_finance.settings import seed as default_seed
+    days = [d for df in std.values() for c in ("recorded_at",) if c in df.columns for d in (df[c].min(), df[c].max()) if d == d]
+    start = min(days) - _dt.timedelta(days=60)
+    end = max(days) + _dt.timedelta(days=700)
+    return ma.fx_table(start, end, start, default_seed())

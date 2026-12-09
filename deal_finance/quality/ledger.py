@@ -4,6 +4,7 @@ never touched.
 Columns: ledger_id, run_id, table, source_id, row_key, field, before, after, action, rule, model, confidence, evidence.
 Actions: standardise (a format change, certain), repair (a value change above the repair threshold), flag (kept, marked),
 downgrade (a label weakened because it cannot be trusted), derive (a value filled from other fields).
+link (a record linked to another: changes no value), flag also marks a REVIEW link; `link.*` rules come from the linkage stage.
 """
 from __future__ import annotations
 

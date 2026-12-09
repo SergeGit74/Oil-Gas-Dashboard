@@ -165,7 +165,9 @@ def test_no_change_was_made_to_a_cell_no_operator_damaged(scores):
 
 def test_the_quality_package_depends_on_neither_the_generator_nor_the_truth():
     forbidden = ("deal_finance.synthetic", "deal_finance.evaluation")
-    for path in (PROJECT_ROOT / "deal_finance" / "quality").glob("*.py"):
+    paths = [p for sub in ("quality", "linkage") for p in (PROJECT_ROOT / "deal_finance" / sub).glob("*.py")]
+    assert any(p.parent.name == "linkage" for p in paths)
+    for path in paths:
         for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             mods = [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) and n.module else []
             assert not [m for m in mods if m.startswith(forbidden)], (path.name, mods)

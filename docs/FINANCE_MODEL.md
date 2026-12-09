@@ -363,3 +363,103 @@ being scored. Mess-operator copies carry the uid of their original plus a `#dup`
 payment equals the invoices it settles to the cent; an invoice line is paid whole (share 1.0) or in two parts (0.6 and 0.4), and the
 shares of a paid line add to 1; a voyage's events and the lot's trade lines carry the same quantity. There are no short-pays and no fee
 deductions, so linkage accuracy measured against this truth is an upper bound for real data.
+
+## Linkage design (checkpoint 3c, fixed before the engine is built)
+
+Decided from an arithmetic pass over UNLABELLED standardised data (one world; the link truth was not read). Nothing below is a result of
+scoring, and **no projected queue volume is quoted: only volumes measured in a run are** (checkpoint 3e).
+
+**Evidence.** No column other than `invoice_no` repeats an invoice number: the bank `reference` has two generic values ("INV settlement",
+"Deal settlement"), the ERP `description` has 12 fixed texts, and the invoice table has no currency column. So a link rests on amount, party
+name, currency, date lag and deal id. There are no FX rates in the data.
+
+**Link records, not rows.** A trade's amendments, an invoice line and its "Paid" update, a voyage's events are ONE candidate; the margin is
+taken between distinct records. (Linking rows gave about six "matches" per settlement and made the runner-up margin meaningless.)
+
+**Rule-gated bands; probabilities are diagnostics.** An auto-link needs the amount, the party name and the date lag to agree and a margin of
+0.20 over the best other record. The deal id is evidence, never required; a conflicting ESTABLISHED deal id is flagged and never changed.
+The stated probability (Fellegi-Sunter, fitted by EM, with fixed fallback priors as a second estimate) is reported per link and per band
+(0.95 and 0.50 edges) but never promotes a link, and **no claim is made that it is calibrated** unless the scoring step measures
+precision per band and supports it. EM is used only if its implied number of true links is at most 1.5 times the left rows; otherwise the
+fallback priors are used and the run says which. Measured: payments 1.03 (EM used); invoice lines 1.59, settlements 3.9 and trade lines
+3.5 (fallback used): the features are correlated (same vendor, same deal, same dates), which breaks EM's independence assumption.
+
+**What a link can supply (diagnostic probabilities, EM / fixed fallback priors; the one in use is the fallback wherever EM fails its sanity
+check).** A bank payment's deal id on amount, name and date agreeing with the deal id missing: 0.994 / 0.976 (EM used, 1.03 sanity ratio).
+An ERP invoice posting's deal id through an EXACT USD invoice line: 0.991 / 0.991; through a FOREIGN line whose FX agrees: 0.992 / 0.79
+against the generator's own FX table and 0.91 / 0.46 against an independent one, and here the fallback is the one in use (EM fails the
+check), so the foreign case stays below the 0.95 edge: those links are made by the rules, reported with a low diagnostic probability,
+and measured in 3e. **L1 (trade line to voyage) can confirm a deal id but cannot supply one:** quantity alone does not discriminate (many
+lines share a quantity, 0.3% of random pairs agree), and quantity and date agreeing with the deal id missing gives 0.92 / 0.50, below the
+edge under either estimate; the deal id carries that link.
+
+**Payments are assigned, not just paired.** Only half of the payments (121 of 240) equal ONE ERP invoice posting. Candidates are restricted
+to OPEN postings (same party and currency, not yet linked, inside the lag band, amount at most the payment); a subset sum is found by
+meet-in-the-middle with a cap of 20 candidates (a longer list is truncated to the 20 nearest in time and counted as a cap hit, per stage);
+a part of a split is completed by a second payment. On the unlabelled recount: one posting 121; a sum of several postings 13; one part of a
+split pair 64; unexplained 42 of 240 (down from 58 with a size-3 search); 5 ambiguous (two subsets hit the same amount); cap hits 11
+payments in the single stage and 5 attempts in the split stage (longest list 30). The 42 are a count, not a diagnosis: what they are is
+established against the truth in 3e with evaluation code.
+
+**FX, and why the reference flatters linkage.** Foreign amounts are compared with the market layer's FX table (as-of lookup, the invoice
+date). **The generator builds its FX with the same function, seed and dates as that table**, so a linker handed the table of the same
+seed sees the generator's own path: verified cell by cell, the two differ on exactly ONE day (EUR on 2026-09-15, where the TERM-0001
+scenario plants a payment-day rate). AED is a constant peg in both. A linker given the generator's table therefore has almost no FX error,
+which **flatters linkage**: the foreign-amount feature is nearly as sharp as an exact USD match (agreement by chance 0.05% against 0.03%).
+Against an independent EUR walk from another seed the same feature is 15 times weaker (0.7%): EUR is off by 27.5% on median with a
+spread of 1.2%, so the derived tolerance is 3.6% after correcting the bias. The tolerance is derived per run from unambiguous pairs
+(vendor, deal and lag band agree, one candidate each way): bias = median, spread = 1.4826 x MAD, tolerance = max(0.001, 3 x spread). The
+first rule tried, the p99 of the error, was rejected: it measured damaged amounts and mis-pairs (29% for AED, 635% for EUR). Both runs'
+bias and spread are reported. A constant bias is correctable; a bias that drifts across a longer world is not, and is not tested here.
+
+**Date lag.** The band is learned from pairs that agree on amount and name. With a correct FX the L3 band is 12 days wide (-1..11); with a
+loose one it was 32 days. In a 35-day world the date feature is weak either way; the 3e long-world test (about 120 days, fewer rows a day)
+also reports linkage at the longer horizon.
+
+**Limits.** One world and one profile; the 35-day length; the invoice table has no currency, so foreign payments are linked through the
+ERP posting; scan-only rows are not in this data. Payments here are exact and tidy with no short-pays or fee deductions (see "Linkage
+depends on the generator's regularity" above), so linkage measured against this generator is an upper bound for real data.
+
+## Linkage engine (checkpoint 3c, built)
+
+Code: `deal_finance/linkage/` (`engine.py`, `fs.py`, `fx.py`, `assign.py`, `records.py`); run it by adding `"links"` to `run_quality(stages=...)`
+(opt-in: it needs an FX reference table; `fx_table` is the market layer's table, and when none is given one is built from the configured
+default seed, which is independent of a generated world unless the seeds coincide). The linkage code imports neither the generator nor the
+truth (a test checks it). Outputs: `dq_links.parquet` and `dq_unlinked.parquet`; a ledger row for every link (action `link` for AUTO,
+`flag` for REVIEW; neither changes a value) and a review item for every REVIEW link and every unexplained payment or settlement; a stage
+`s4_linkage` in the run manifest with its seconds and row counts.
+
+**Built:** L3 invoice line to ERP invoice posting, L4 bank payment to ERP postings (assignment), L6 deal settlement to trade line, L1 trade
+line to voyage. **Not built:** L2 (freight trade line to freight and demurrage invoice lines) and L5 (payment to its FX revaluation entry):
+no arithmetic was done for them, so they were not built on a guess. No SQL view was needed: candidates are generated in pandas
+(chunked, so memory does not grow with the square of the window); the plan's SQL views for candidate generation were therefore not added.
+
+**Rule-gated bands; probabilities are diagnostics; no calibration is claimed.** AUTO needs the amount (quantity for L1), the party name (not
+L1) and the date lag to agree; a margin of 0.20 over the best OTHER record; no better-scoring record claiming the same right-hand record
+(one-to-one for L3); no deal conflict; and, for a payment, a unique assignment. Everything else that passes the gate is REVIEW. A blank deal
+id is missing, never a disagreement; a conflicting deal id sends the link to review. The engine reads deal ids and writes none, so a deal id
+derived from a link cannot feed back into linking in the same pass (tested). The probabilities (Fellegi-Sunter by EM, and fixed fallback
+priors) are reported per link next to the band edges 0.95 and 0.50, and **no claim is made that they are calibrated unless the scoring
+step (3e) measures precision per band and supports it.** EM is used for a link type only if it implies at most 1.5 times as many links as
+left records; otherwise the fallback priors are used. Every run reports, per type, which was used and why (`summary.linkage[type].estimator`
+and `estimator_why`). Measured on the exploration world: payments use EM (ratio 1.04); invoice lines (1.8), settlements (4.0) and trade lines
+(3.2) use the fallback priors.
+
+**Payments are assigned.** Open postings only (same party and currency, not yet linked, lag inside the learned band, amount at most the
+payment); meet-in-the-middle with a cap of 20 candidates, two solutions counted (two means ambiguous: REVIEW, nothing consumed); a part of
+a split is completed by a second payment whose sum matches the set (candidates are taken relative to the EARLIER payment). **Every cap hit is
+counted** (`assignment.cap_hits_single`, `cap_hits_split`, `max_candidates`). A payment nothing explains is unlinked and queued.
+
+**Records, not rows.** A trade's amendments, an invoice line and its "Paid" update, a voyage's events are one candidate. A duplicate (exact or
+near) of a row inherits the links of its original's record (`inherited` links, on the duplicate's own row; tested on a real run); a
+duplicate is never linked as an original.
+
+**Daily mode.** Links are carried on the later-recorded of their two rows (the day the link becomes knowable), so a daily run returns the
+links of its day. A record on the delta day whose counterpart could lie before the loaded window (its learned lag band reaches before the
+window start) and that is unlinked is reported `outside_window_possible`; when one side is empty, every record on the other side is
+reported unlinked, never dropped. Measured on one world, last day, window 14 days: the daily run found 80 of the full run's 93 links for that
+day and added 2 the full run does not have; the missing ones had context older than the window.
+
+**Scoring (3e).** The HEADLINE is the run against an INDEPENDENT FX reference; the run against the generator's own FX table (the same seed)
+is reported as the labelled UPPER BOUND. Pairs are scored as-of (both rows recorded by the day scored).
+
