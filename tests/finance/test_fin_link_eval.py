@@ -158,13 +158,38 @@ def test_the_veto_score_counts_prevented_wrongly_vetoed_not_seen_and_the_reach_a
 
 def test_deal_id_scoring_classifies_each_conflict_by_the_truth():
     s = score_deal_ids(derived=[("DL-1", "DL-1"), ("DL-2", "DL-3")],
-                       conflicts=[{"own": "DL-1", "linked": "DL-2", "true": "DL-1"}, {"own": "DL-9", "linked": "DL-1", "true": "DL-1", "planted_wrong_deal": True},
+                       conflicts=[{"own": "DL-1", "linked": "DL-2", "true": "DL-1", "link_right": False},
+                                  {"own": "DL-1", "linked": "DL-2", "true": "DL-1", "link_right": True},
+                                  {"own": "DL-9", "linked": "DL-1", "true": "DL-1", "planted_wrong_deal": True},
                                   {"own": "DL-9", "linked": "DL-1", "true": "DL-1"}, {"own": "DL-9", "linked": "DL-2", "true": "DL-1"}],
                        proposals=[("DL-1", "DL-1"), ("DL-2", "DL-1")])
     assert s["derived"] == {"n": 2, "right": 1, "rate": 0.5} and s["review_proposals"] == {"n": 2, "right": 1, "rate": 0.5}
-    assert s["conflicts_flagged"] == {"n": 4, "by_truth": {"own_id_right_link_wrong": 1, "planted_wrong_deal": 1, "own_id_damaged_link_right": 1, "both_differ_from_truth": 1}}
+    assert s["conflicts_flagged"] == {"n": 5, "by_truth": {"own_id_right_link_wrong": 1, "own_id_right_source_damaged": 1, "planted_wrong_deal": 1,
+                                                           "own_id_damaged_link_right": 1, "both_differ_from_truth": 1}}
 
 
 def test_name_repetition_counts_strings_that_return_on_another_day():
     r = name_repetition([("d1", "Acme"), ("d2", "Acme"), ("d1", "Beta"), ("d3", "Cora"), ("d3", "Cora")])
     assert r == {"items": 5, "distinct_strings": 3, "strings_on_two_or_more_days": 1, "items_of_those_strings": 2, "share_of_items": 0.4}
+
+
+def test_scan_only_rows_are_counted_and_the_share_of_true_pairs_that_depends_on_them_is_the_uplift_ceiling(tmp_path):
+    from deal_finance.evaluation.link_eval import scan_only_link_coverage
+    w = TruthWriter(tmp_path / "_truth")
+    scan_inv = "invoice_settlement|INV-9-1|base|2026-09-01"
+    erp = "erp_accounting|JE-9|base:inv|2026-09-03"
+    bank_scan = "bank_statements|B-9|base|2026-09-08"
+    plain_inv, plain_erp = "invoice_settlement|INV-1-1|base|2026-09-01", "erp_accounting|JE-1|base:inv|2026-09-03"
+    day1 = [member("L3|s", "L3", scan_inv, "invoice_line"), member("L3|p", "L3", plain_inv, "invoice_line"), member("L4|s", "L4", scan_inv, "invoice_line", 1.0)]
+    day3 = [member("L3|s", "L3", erp, "erp_invoice"), member("L3|p", "L3", plain_erp, "erp_invoice")]
+    day8 = [member("L4|s", "L4", bank_scan, "payment", 1.0)]
+    w.write_drop(dt.date(2026, 9, 1), [], [], [], {}, [], {}, {scan_inv: {"scan": "inv_9.png"}, plain_inv: {"file": "inv.csv", "row": 1}})
+    w.write_drop(dt.date(2026, 9, 3), [], [], [], {}, [], {}, {erp: {"file": "erp.csv", "row": 1}, plain_erp: {"file": "erp.csv", "row": 2}})
+    w.write_drop(dt.date(2026, 9, 8), [], [], [], {}, [], {}, {bank_scan: {"scan": "bank_9.png"}})
+    for day, m in ((dt.date(2026, 9, 1), day1), (dt.date(2026, 9, 3), day3), (dt.date(2026, 9, 8), day8)):
+        w.write_links(day, m)
+    r = scan_only_link_coverage(Truth(tmp_path))
+    assert r["scan_only_rows"] == 2 and r["by_table"] == {"invoice_settlement": 1, "bank_statements": 1} and r["with_link_members"] == 2
+    assert r["true_pairs_all_types"] == 3 and r["pairs_involving_a_scan_only_row"] == 2 and r["share_of_true_pairs"] == 0.6667
+    assert r["counterpart_is_in_the_structured_files"] == 1                       # the scanned invoice's ERP posting is in the files; the scanned payment's line is a scan too
+    assert r["by_link_type"] == {"L3": {"pairs": 2, "involving_a_scan": 1}, "L4": {"pairs": 1, "involving_a_scan": 1}}

@@ -516,3 +516,112 @@ could not be resolved"). Counts on the exploration world (decisions, not correct
 established-id conflicts flagged and left unchanged (22 postings, 10 settlements, 8 payments), 18 review proposals, 2 payments unresolved because their
 postings had no established original id, 2 of 76 FX rows unresolved.
 
+## Linkage, veto and deal ids scored against the truth (checkpoint 3e, results)
+
+READ THIS FIRST. Every figure is measured on the SYNTHETIC generator's exact amounts, tidy payment lags and no short-pays or fee deductions. Linkage depends on that
+regularity, so these are an UPPER BOUND for real data, not an estimate of it. Scoring is as-of (a pair counts only if both rows were recorded by the day scored) and
+is done in evaluation code only; nothing here changed a frozen number. Definitions and the veto pattern rules were fixed before the first scoring run (log row 29).
+Precision = true pairs among the pairs the engine made. Recall = true pairs found among the true pairs whose two records both exist in the data ("findable").
+AUTO+REVIEW = AUTO links plus REVIEW links. Counts are shown behind every rate (true/n).
+
+Coverage of this run: realistic_rates and sample_rates, clean seeds 11, 12, 13, 14 (ranges are min to max over the four; the pooled count is in brackets),
+seed 20260101 is the EXPLORATION world (the design was looked at on it) and is shown separately, not in the range. Both exploration worlds (seed 20260101) ran; the scans-on world and the 120-day long world each ran once (seed 11, realistic_rates; see the end of this section). Each world is
+scored at two as-of days: the baseline end (2026-09-22) and the last built day (2026-09-29, seven batch days later). Headline = INDEPENDENT FX reference.
+
+PROBABILITIES ARE DIAGNOSTICS, NOT CALIBRATED. A UI must show the BAND (auto / review / unlinked) and never a probability. Observed precision per probability band
+(last built day, pooled, realistic_rates): L4 band 0.5 to 0.95 is 153/380 = 0.40; L1 band below 0.5 is 70/193 = 0.36 (EM) and 27/47 = 0.57 (fallback); L3 band at
+least 0.95 is 1979/2108 = 0.94. No "calibrated" claim is made or supported.
+
+### Linkage: headline ranges, last built day (baseline-end ranges are in PHASE2B_CP3E_RESULTS.txt and reports/finance)
+Each cell: range over seeds 11 to 14 (pooled true/n). The exploration seed 20260101 (realistic_rates only) is in the last column.
+
+**realistic_rates**
+
+| link | AUTO precision | AUTO+REVIEW precision | AUTO recall | AUTO+REVIEW recall | seed 20260101 AUTO prec / AUTO recall / AUTO+REVIEW recall |
+|---|---|---|---|---|---|
+| L3 | 0.983 to 0.988 (1986/2015) | 0.899 to 0.918 (2155/2381) | 0.761 to 0.820 (1986/2486) | 0.841 to 0.892 (2155/2486) | 0.9917 (477/481) / 0.782 (477/610) / 0.8639 (527/610) |
+| L4 | 0.997 to 1.000 (1317/1318) | 0.825 to 0.917 (1545/1785) | 0.631 to 0.690 (1317/1990) | 0.748 to 0.799 (1545/1990) | 1.0 (321/321) / 0.6888 (321/466) / 0.7833 (365/466) |
+| L6 | 1.000 (1500/1500) | 0.984 to 0.987 (1633/1657) | 0.744 to 0.772 (1500/1974) | 0.813 to 0.853 (1633/1974) | 1.0 (369/369) / 0.7235 (369/510) / 0.7843 (400/510) |
+| L1 | 0.995 to 1.000 (2124/2130) | 0.916 to 0.952 (2312/2491) | 0.788 to 0.818 (2124/2634) | 0.846 to 0.895 (2312/2634) | 0.9982 (562/563) / 0.8477 (562/663) / 0.9005 (597/663) |
+
+**sample_rates**
+
+| link | AUTO precision | AUTO+REVIEW precision | AUTO recall | AUTO+REVIEW recall | seed 20260101 AUTO prec / AUTO recall / AUTO+REVIEW recall |
+|---|---|---|---|---|---|
+| L3 | 0.974 to 0.985 (1898/1937) | 0.931 to 0.961 (2104/2235) | 0.766 to 0.793 (1898/2430) | 0.850 to 0.883 (2104/2430) | 0.9797 (435/444) / 0.7449 (435/584) / 0.8425 (492/584) |
+| L4 | 1.000 (875/875) | 1.000 (965/965) | 0.656 to 0.751 (875/1230) | 0.731 to 0.839 (965/1230) | 1.0 (196/196) / 0.6469 (196/303) / 0.7162 (217/303) |
+| L6 | 0.997 to 1.000 (1400/1401) | 0.982 to 0.987 (1506/1529) | 0.648 to 0.709 (1400/2056) | 0.703 to 0.767 (1506/2056) | 1.0 (352/352) / 0.697 (352/505) / 0.7505 (379/505) |
+| L1 | 0.989 to 0.996 (2055/2068) | 0.906 to 0.934 (2281/2485) | 0.684 to 0.771 (2055/2785) | 0.798 to 0.840 (2281/2785) | 0.9961 (508/510) / 0.7299 (508/696) / 0.8103 (564/696) |
+
+Composed L4 truth (payment to invoice line through line to ERP posting): 1992 of 2005 true payment-to-line pairs reach an ERP posting (0.9935) on realistic_rates and
+1243 of 1250 (0.9944) on sample_rates (last built day, seeds 11 to 14), so the composition leaves out 13 and 7 pairs; recall is over the composed pairs.
+
+Upper bound (the generator's own FX table) against the headline (independent FX), AUTO, last built day: only L3 differs. L3 recall 0.761 to 0.820 (headline) against
+0.814 to 0.847 (same-seed FX) on realistic_rates, and 0.766 to 0.793 against 0.793 to 0.817 on sample_rates; L3 precision moves by under 0.01; L4, L6 and L1 are identical.
+
+### What the unlinked records are (last built day, seeds 11 to 14 pooled)
+L4 payments unexplained: 277 realistic_rates (split part not recognised 186, other 49, amount differs 26, no true counterpart yet 12, counterpart off the lag band 4)
+and 228 sample_rates (119, 37, 59, 4, 9). L6 settlements unexplained: 245 realistic_rates (amount differs 103, other 101, counterpart not in the candidate frame 32,
+off the lag band 9) and 484 sample_rates (207, 81, 187, 9). L4 split parts: the engine found 668 split parts, 554 with the true share, of 726 true split parts
+(realistic_rates); 342, 310 and 416 on sample_rates. "other" is large and not explained: it is a gap in the diagnosis, not a finding.
+
+### Cap 20 against a cap of 40 (a what-if; the frozen cap stays 20)
+L6 never hits the cap and is identical. L4 cap hits fall from 35, 113, 184, 115 to 0, 6, 25, 4 (realistic_rates) but AUTO recall does not improve: it goes from
+0.685, 0.690, 0.645, 0.631 to 0.689, 0.657, 0.605, 0.625; AUTO precision stays 0.997 to 1.000. On sample_rates recall is the same or up to 0.017 higher. The cap is
+not what limits L4 recall here, and a higher cap loses recall on some seeds. No change is made.
+
+### The id veto (pooled over seeds 11 to 14; inside the veto's reach / outside it)
+Realistic_rates, headline (positive evidence): inside the reach 700 right repairs applied, 6 wrong repairs applied and not seen, 3 wrong repairs PREVENTED and 88 right
+repairs WRONGLY VETOED. Outside the reach (ERP documents, Freight and Hedge rows): 199 right and 9 wrong repairs applied. Sample_rates: inside 1106 right applied, 14
+wrong not seen, 6 wrong prevented and 211 right repairs wrongly vetoed; outside 313 right and 5 wrong.
+THE VETO COSTS MORE THAN IT SAVES ON THIS DATA: it prevented 3 (and 6) wrong repairs and blocked 88 (and 211) right ones. With the veto off (checkpoint 2) there are 9 (and 20)
+wrong repairs inside the reach and none blocked. DECISION (log row 31): the hypothesis "a multiplicity veto prevents wrong id repairs" was tested on the clean seeds and
+REJECTED. The pipeline default is now OFF (checkpoint 2 behaviour, `linkage.veto.default: "off"`); "positive" and "strict" stay as labelled ablations; the veto and
+deal-id code is not redesigned. The second profile in these figures is sample_rates (the stress profile was not run). Wrong repairs by pattern (realistic_rates, inside + outside): P1 blank filled from another record 2, P2 overwrote a correct id 2, P3 donor
+damaged 11, P4 id replaced by a deal id 2, other 1; sample_rates: P1 13, P2 3, P3 8, P4 0, other 1. Strict mode sends the same repairs to review and prevents the
+same 3 and 6.
+
+### Deal ids from links (pooled seeds 11 to 14)
+Derived ids right: 126/132 = 0.95 (realistic_rates), 361/370 = 0.98 (sample_rates). Review proposals right: 89/99 = 0.90 and 93/100 = 0.93. Established-id conflicts flagged and
+left unchanged: 425 and 229 (realistic_rates, sample_rates). Classified by the truth, none unclassified now (the earlier "unknown" share was a scoring bug: it looked only at
+AUTO links, but a conflict can also come from a REVIEW link): own id right and the linked source's own id damaged 131 and 104; own id right and the LINK wrong 183 and 16; own id
+damaged and the link right 103 and 105; both differ from the truth 8 and 4. Planted wrong-deal invoices are almost absent: 2 of the 425 and 1 of the 229 conflicts have a planted
+wrong-deal invoice as the link source. The conflicts are mostly damaged ids and, on realistic_rates, wrong links from the REVIEW band. The derivation policy is unchanged.
+
+### Duplicates and names
+Duplicates of linked records with an inherited link: 146/160 = 0.91 (realistic_rates), 123/138 = 0.89 (sample_rates). Inherited record pairs that are true: L3 58/65 and 55/62,
+L6 65/65 and 46/46, L1 79/83 and 63/68; no L4 link is inherited. Cross-day name repetition: the share of unresolved name items whose string comes back on another day is
+0.75 to 0.80 (realistic_rates) and 0.71 to 0.79 (sample_rates) per seed (797 and 758 items, 345 and 356 distinct strings).
+
+### Scan-only rows (scans-on world, seed 11, realistic_rates, one world only)
+451 rows exist only as a scan (260 invoice rows, 191 bank-statement rows); every one has link members in the truth. 1104 of 9594 true link pairs (11.5%) involve a
+scan-only row, so extracting the scans can raise reconciliation by at most that share of the true pairs. By type (pairs involving a scan / all pairs): L3 442/1582, L4
+199/464 (43%), L6 246/1027, L2 182/680, L5 35/117, L1 0/5724 (trade-to-voyage links never touch a scan). For 981 of the 1104 pairs the counterpart is in the structured
+files; the other 123 have a scan on both sides. These are truth-file pairs (row level, all six link types including L2 and L5, which the engine does not build),
+not the engine's record pairs, so they are not comparable with the precision and recall figures above. One seed and one profile: not a range. No scan was linked or read here.
+
+### Long world (seed 11, realistic_rates, 127 days, 40 rows a day = 4585 rows; one world, not a range)
+Memory was not a problem at this size (built in 14 s, whole job 231 s); rows per day were NOT reduced from the 40 I chose, and 40 a day is far fewer than the five-seed worlds.
+Per-day cost of a daily run (12 probe days): the rows loaded and the seconds rise while the 42-day window fills (day 10: 139 rows, 0.9 s; day 42: 1343 rows, 3.9 s) and are FLAT
+once it is full (1589 to 1769 rows loaded, 43 drops; 5.2 to 7.0 s in total, linkage 1.4 to 2.8 s, from day 52 to day 126). Cost does not grow with the length of the world.
+Linkage at the longer horizon (last built day, AUTO precision / AUTO recall / AUTO+REVIEW recall, counts in brackets): L3 0.996 (265/266) / 0.815 (265/325) / 0.889;
+L4 1.000 (287/287) / 0.738 (287/389) / 0.874; L6 1.000 (171/171) / 0.713 (171/240) / 0.804; L1 1.000 (207/207) / 0.831 (207/249) / 0.892. Recall is in the same range as at 35 days,
+so a longer history did not by itself raise it.
+DAILY VERSUS FULL EQUIVALENCE: NOT PROVEN, and daily mode must not be described as equal to a full run on long worlds. The first test (a daily run against the full run, last 10 days)
+failed. A time-boxed diagnosis (veto off; key = ledger rows and own links of a day; counts are same / only first / only second) compared four things: FULL (one run over all the data),
+REF (a daily run whose window is the whole history and which has NO state table: the same code on data cut at the day), WFULL (whole-history window WITH the per-deal state table) and
+W42 (the operational mode: 42-day window and state table).
+ - Long world, last 10 days: REF against WFULL is EXACT (ledger 261/0/0, links 122/0/0), so the state table is not the cause there. REF against W42 differs a little (ledger 257/4/5, links
+   120/2/4): that is the WINDOW ("outside window"; the history beyond 42 days is not seen). FULL against REF differs more (ledger 231/9/30, links 94/8/28): the full run sees data that arrives
+   LATER, and a daily run on day d cannot, so a daily result is provisional and a later full run can revise it. That is by design, not a defect.
+ - Short world (seed 11, all 42 days; here W42 and WFULL coincide because the window covers the whole history): REF against the state-table run is NOT exact: ledger 5825/28/51, links
+   3021/6/4, differing on 24 of 42 days by 0 to 5 ledger rows of about 100 to 260 (0 to 2 links). FULL against REF: ledger 4304/415/1549, links 1657/179/1370 (look-ahead).
+ - Hypothesis tested and NOT confirmed: the state table leaves out rows whose deal id was flagged. With the flagged set emptied, 1 of the 7 days checked became exact and 6 still differ at
+   the same size. The cause of the state-table difference on the short world is UNFOUND; nothing was changed in daily mode.
+
+### Not run, or not verified
+- Daily-versus-full equivalence is not proven; the state-table difference on the short world is unexplained (see above).
+- The 3e linkage ranges were measured with the veto "positive"; the pipeline default is now off. On one world (seed 11, realistic_rates, last built day) L3, L4 and L6 are identical with the veto off
+  and L1 differs: AUTO recall 0.818 (467/571) with the veto on, 0.870 (480/552) off (precision 1.0 in both); derived deal ids 27/29 in both. The other worlds were not re-run with the veto off.
+- Time and memory per world were 10 to 19 minutes each; one background job was reaped for low memory after its last world had finished.
+- Nothing here is on real data; the held-out days and the second-seed headline close the whole data-quality phase (checkpoint 4).

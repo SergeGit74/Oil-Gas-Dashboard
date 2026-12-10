@@ -42,7 +42,7 @@ def _rate(k: int, n: int):
 # record pairs
 def score_pairs(links: pd.DataFrame, true_pairs: set, findable: set) -> dict:
     """links: one row per engine record pair with left_record, right_record, band ("auto" or "review"), p_used, estimator.
-Counts first, rates next."""
+    Counts first, rates next."""
     out: dict = {"true_pairs": len(true_pairs), "findable_pairs": len(findable)}
     if len(links):
         ordered = links.assign(_a=(links["band"] != "auto").astype(int)).sort_values("_a", kind="stable")
@@ -78,7 +78,7 @@ Counts first, rates next."""
 
 def score_splits(engine: list, truth_share: dict, tol: float = 0.02) -> dict:
     """engine: [(payment record, engine share)]; truth_share: {record: true share}. Of the engine's split parts (share < 1), how
-many carry the true share."""
+    many carry the true share."""
     parts = [(r, s) for r, s in engine if s is not None and s < 0.999]
     ok = sum(1 for r, s in parts if r in truth_share and abs(truth_share[r] - s) <= tol)
     return {
@@ -123,7 +123,7 @@ class Truth:
 
 def true_record_pairs(truth: Truth, r2r: dict, day: str) -> dict:
     """True RECORD pairs as of `day` (ISO string): L3, L4 (composed), L6, L1, with the L4 composition coverage and the true
-payment shares."""
+    payment shares."""
     p = link_pairs(truth.links)
     if p.empty:
         return {t: set() for t in ("L3", "L4", "L6", "L1")} | {"l4_coverage": {}, "l4_share": {}}
@@ -228,12 +228,12 @@ def diagnose_unlinked(
 # ------------------------------------------------------------------------------------------------------------ the veto
 def score_veto(decisions: list) -> dict:
     """decisions: one dict per id repair or derive the id stage proposed: {table, trade_type, state (CONFIRM/VETO/NO EVIDENCE or
-None when the veto is
-    off), outcome ("applied", "vetoed" or "strict_review"), written (the id written or proposed), clean, before, real_ids}.
-    Returns counts by
-    inside/outside the veto's reach: applied right/wrong, wrong repairs PREVENTED (vetoed and wrong), right repairs WRONGLY
-    vetoed, wrong repairs NOT
-    SEEN (applied, wrong), strict-mode reviews, and the pattern of every wrong written id."""
+    None when the veto is
+        off), outcome ("applied", "vetoed" or "strict_review"), written (the id written or proposed), clean, before, real_ids}.
+        Returns counts by
+        inside/outside the veto's reach: applied right/wrong, wrong repairs PREVENTED (vetoed and wrong), right repairs WRONGLY
+        vetoed, wrong repairs NOT
+        SEEN (applied, wrong), strict-mode reviews, and the pattern of every wrong written id."""
     out = {"inside": Counter(), "outside": Counter()}
     patterns = {"inside": Counter(), "outside": Counter()}
     for d in decisions:
@@ -253,19 +253,32 @@ None when the veto is
 
 # ------------------------------------------------------------------------------------------------------------ deal ids
 def score_deal_ids(derived: list, conflicts: list, proposals: list) -> dict:
-    """derived: [(written, true deal)]. conflicts: [{own, linked, true, planted_wrong_deal}] for established-id conflicts
-flagged and left unchanged.
-    proposals: [(proposed, true deal)] for REVIEW-link proposals. A conflict is classified by the truth:
-      own_id_right_link_wrong      the row's own established id is the true deal: the link was wrong
-      planted_wrong_deal           the row is a planted wrong-deal invoice (its own id is the wrong one, by design) and the link
-      says the true deal
-      own_id_damaged_link_right    the own id is not the true deal (damaged and collided with another deal) and the link says
-      the true deal
-      both_differ_from_truth       neither the own id nor the link is the true deal"""
+    """derived: [(written, true deal)]. conflicts: [{own, linked, true, planted_wrong_deal, link_right}] for established-id
+    conflicts
+        flagged and left unchanged. proposals: [(proposed, true deal)] for REVIEW-link proposals. A conflict is classified by the
+        truth:
+          own_id_right_link_wrong       the row's own established id is the true deal and the LINK was wrong (the linked record is
+          another deal's)
+          own_id_right_source_damaged   the own id is the true deal and the link is RIGHT: the linked record's own deal id is
+          damaged (it collided
+                                        with another established deal). Added after the smoke run: the first label could not tell
+                                        the two apart.
+          own_id_right_link_unknown     the own id is right and the linked source could not be checked
+          planted_wrong_deal            the row is a planted wrong-deal invoice (its own id is the wrong one, by design) and the
+          link says the truth
+          own_id_damaged_link_right     the own id is not the true deal (damaged, collided with another deal) and the link says
+          the
+          true deal
+          both_differ_from_truth        neither the own id nor the link is the true deal"""
     c: Counter = Counter()
     for x in conflicts:
         if x["own"] == x["true"]:
-            c["own_id_right_link_wrong"] += 1
+            lr = x.get("link_right")
+            c[
+                "own_id_right_source_damaged"
+                if lr
+                else ("own_id_right_link_wrong" if lr is False else "own_id_right_link_unknown")
+            ] += 1
         elif x["linked"] == x["true"]:
             c["planted_wrong_deal" if x.get("planted_wrong_deal") else "own_id_damaged_link_right"] += 1
         else:
@@ -295,3 +308,34 @@ def name_repetition(items: list) -> dict:
         "items_of_those_strings": sum(n[s] for s in repeat),
         "share_of_items": _rate(sum(n[s] for s in repeat), len(items)),
     }
+
+
+# ------------------------------------------------------------------------------------------------------------ scan-only rows
+def scan_only_link_coverage(truth: "Truth") -> dict:
+    """Do the link truth and the structured files cover the rows that exist ONLY as a scan (a withheld invoice or bank advice)?
+    A scan-only row has no row in
+        the CSV files (its location is a scan file), so a linker that reads the files cannot see it: the share of true link pairs
+        that involve one is the
+        CEILING on the reconciliation uplift that extracting the scans could give (Phase 4 does the extraction; nothing here
+        links a
+        scan)."""
+    scan = {u for u, loc in truth.loc.items() if "scan" in loc}
+    members = set(truth.links["uid"]) if len(truth.links) else set()
+    pairs = link_pairs(truth.links)
+    out: dict = {
+        "scan_only_rows": len(scan),
+        "by_table": dict(Counter(u.split("|")[0] for u in scan)),
+        "with_link_members": len(scan & members),
+        "true_pairs_all_types": len(pairs),
+    }
+    if len(pairs):
+        involve = pairs[pairs["uid_a"].isin(scan) | pairs["uid_b"].isin(scan)]
+        other = [b if a in scan else a for a, b in zip(involve["uid_a"], involve["uid_b"])]
+        out["pairs_involving_a_scan_only_row"] = len(involve)
+        out["share_of_true_pairs"] = _rate(len(involve), len(pairs))
+        out["counterpart_is_in_the_structured_files"] = sum(1 for u in other if u not in scan and truth.sid(u))
+        out["by_link_type"] = {
+            t: {"pairs": int((pairs["link_type"] == t).sum()), "involving_a_scan": int((involve["link_type"] == t).sum())}
+            for t in sorted(set(pairs["link_type"]))
+        }
+    return out

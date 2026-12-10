@@ -160,7 +160,7 @@ bound for real data, not an estimate of it. Details, results and limits: `docs/F
 
 How linkage reports confidence: **the stated probabilities are diagnostics**. A link is made, or sent to review, by **rules** (the amount,
 the party name and the date lag must agree, with a margin over the best other record); the probability is reported next to it but never
-promotes a link. **No calibration is claimed** unless the scoring step measures precision per band and supports it.
+promotes a link. **No calibration is claimed** unless the scoring step measures precision per band and supports it (it does not: scored on the synthetic worlds, probability bands are not calibrated, so a UI must show the band, never a probability). The id veto is **off by default**: it was tested and rejected on the clean seeds (it blocked far more right id repairs than wrong ones it prevented) and remains a labelled ablation. The daily mode is **not proven equal** to a full run on long worlds (window and later-arriving data change results; one state-table difference is unexplained). All linkage figures are on the generator's exact, tidy data and are an upper bound for real data.
 
 ## Data sources and terms
 

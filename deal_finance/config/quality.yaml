@@ -140,9 +140,11 @@ linkage:
     tolerance_floor: 0.001
     tolerance_spread_multiple: 3        # tolerance = max(floor, 3 x spread), applied to the bias-corrected error
   veto:                                # FROZEN before the veto was built or scored (log row 28); pinned by a test
-    policy: positive_evidence_only     # HEADLINE: the veto fires only on positive evidence; no evidence keeps the checkpoint 2 behaviour
-    ablations: [strict, "off"]         # strict: a repair without CONFIRM goes to review; off: checkpoint 2 behaviour (labelled ablations).
+    default: "off"                     # THE PIPELINE DEFAULT since 3e (log row 31): checkpoint 2 behaviour. The veto cost more than it saved on the clean
+                                       # seeds (3 wrong repairs prevented against 88 right ones blocked on realistic_rates; 6 against 211 on sample_rates).
                                        # "off" is quoted: a bare off is the YAML boolean False
+    policy: positive_evidence_only     # the policy of the mode "positive" (an ABLATION now): fires only on positive evidence; no evidence keeps checkpoint 2
+    ablations: [positive, strict]      # labelled ablations, run with run_quality(veto="positive" | "strict"). strict: a repair without CONFIRM goes to review.
     counterpart_count: deal_aware      # VARIANT B: count only counterparts whose deal id does not conflict with the group's
                                        # (agree or missing). A blank deal id is "missing", never "disagree"; an ESTABLISHED conflicting id
                                        # is not used as evidence. Variant A (every counterpart that gates) is distorted by lot sizes that

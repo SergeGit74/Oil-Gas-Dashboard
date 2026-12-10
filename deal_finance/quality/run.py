@@ -41,7 +41,7 @@ def quality_config() -> dict:
 def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: str | None = None, cfg: dict | None = None,
                 use_sequence: bool = False, master: list | None = None, stages: tuple = ("names", "ids", "deals"),
                 mode: str = "full", day=None, state_path=None, window_days: int | None = None, write_state: bool = True,
-                fx_table=None, veto: str | None = None) -> dict:
+                fx_table=None, veto: str | None = "config") -> dict:
     """Returns {'std', 'raw', 'ledger', 'queue', 'summary', 'manifest'}; writes files when out_dir is given.
 
     mode="full": every drop. mode="daily" with `day`: loads only the drops in [day - window_days, day]; the window rows are
@@ -56,8 +56,9 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
     it is None one is built from the configured default seed, which is INDEPENDENT of a generated world unless the seeds
     coincide).
 
-    `veto` ("positive" or "strict") turns on the id veto (linkage/veto.py, frozen policy): the headline is "positive" (it fires
-    only on positive counterpart evidence); "strict" and None (checkpoint 2) are the labelled ablations. "link_deals" in `stages`
+    `veto` turns on the id veto (linkage/veto.py, frozen policy). "config" (the default) reads `linkage.veto.default` from the
+    config, which is "off" since 3e (log row 31): checkpoint 2 behaviour. "positive" (fires only on positive counterpart evidence)
+    and "strict" are the labelled ablations; None or "off" is off. "link_deals" in `stages`
     (after "links") derives bank and ERP deal ids from AUTO links, one hop, after all linking.
 
     use_sequence turns on the id-numbering feature (ablation only: the headline numbers are without it). `master` replaces the
@@ -68,6 +69,10 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
         raise ValueError("a daily run needs `day`")
     t0 = time.time()
     cfg = cfg or quality_config()
+    if veto == "config":
+        veto = cfg.get("linkage", {}).get("veto", {}).get("default", "off")
+    if veto == "off":
+        veto = None
     daily = mode == "daily"
     if daily:
         window_days = int(window_days if window_days is not None else cfg["daily"]["history_window_days"])

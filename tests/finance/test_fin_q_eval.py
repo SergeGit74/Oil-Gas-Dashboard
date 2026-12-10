@@ -178,7 +178,8 @@ def test_the_checkpoint_3d_veto_and_deal_id_policy_is_frozen():
     """Fixed before the veto was built or scored (docs/VERIFICATION_LOG.md, rows 26 to 28). A change needs a new dated entry and its own commit."""
     from deal_finance.settings import load_yaml
     v = load_yaml("quality.yaml")["linkage"]["veto"]
-    assert v["policy"] == "positive_evidence_only" and v["ablations"] == ["strict", "off"]
+    assert v["policy"] == "positive_evidence_only" and v["ablations"] == ["positive", "strict"]
+    assert v["default"] == "off"                         # log row 31: the veto is an ablation, not the default
     assert v["counterpart_count"] == "deal_aware"
     assert v["veto_if"].startswith("counterparts >= potential_records") and v["confirm_if"] == "counterparts == 1 and potential_records >= 2"
     assert v["otherwise"] == "no evidence"

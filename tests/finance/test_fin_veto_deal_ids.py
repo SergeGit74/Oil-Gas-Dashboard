@@ -310,6 +310,7 @@ def test_with_the_veto_off_a_real_run_is_the_checkpoint_2_run_and_the_new_stages
     off = run_quality(eng.root, None, run_id="b", veto=None)
     key = lambda r: (r["table"], r["source_id"], r["field"], r["rule"], r["action"], r["after"])  # noqa: E731
     assert [key(r) for r in base["ledger"].rows] == [key(r) for r in off["ledger"].rows]
+    assert base["summary"]["veto"] is None and off["summary"]["veto"] is None        # the config default is "off" (log row 31)
 
 
 def test_one_missing_event_time_does_not_make_a_whole_voyage_group_undated():
