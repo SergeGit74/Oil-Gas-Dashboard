@@ -22,7 +22,12 @@ def ref_rates(table: pd.DataFrame, currency: str, dates) -> np.ndarray:
     if currency == "USD":
         return np.ones(len(dates))
     s = table[table["currency"] == currency].set_index("valid_date")["usd_per_unit"].sort_index()
-    return s.reindex(pd.to_datetime(list(dates)), method="ffill").to_numpy(dtype=float)
+    when = pd.to_datetime(list(dates))
+    out = np.full(len(when), np.nan)
+    ok = np.asarray(when.notna())                     # a missing date has no rate
+    if ok.any():
+        out[ok] = s.reindex(when[ok], method="ffill").to_numpy(dtype=float)
+    return out
 
 
 def derive_tolerance(errors: np.ndarray, fx_cfg: dict) -> dict:

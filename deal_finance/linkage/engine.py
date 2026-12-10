@@ -123,6 +123,7 @@ def learn_band(p: Problem) -> None:
         m = p.strong(f)
         lags.append(lag[m])
     x = np.concatenate(lags) if lags else np.array([])
+    x = x[np.isfinite(x)]                       # a record with a missing date has no lag: it never sets the band
     if x.size >= 20:
         p.band, p.band_learned = (int(np.floor(np.percentile(x, pct[0]))), int(np.ceil(np.percentile(x, pct[1])))), True
 
@@ -201,7 +202,7 @@ class L3(Problem):
         self.l_deal, self.r_deal = _codes(left["deal_id"], right["deal_id"])
         self.foreign = sorted(set(self.r_ccy) - {"USD"})
         self.ref = {
-            c: ref_rates(fx_table, c, pd.to_datetime(left["date"].to_numpy().astype("datetime64[D]")))
+            c: ref_rates(fx_table, c, pd.to_datetime(left["date"].to_numpy(), unit="D"))
             if len(left)
             else np.array([])
             for c in self.foreign
@@ -554,7 +555,7 @@ def assign_payments(rec: dict, cfg: dict, p4: Problem, res4: dict) -> tuple:
             if b <= a or b in used or l_name[a] != l_name[b] or p4.l_ccy[a] != p4.l_ccy[b]:
                 continue
             tgt = int(p4.l_cents[a] + p4.l_cents[b])
-            earlier = min(p4.left_date[a], p4.left_date[b])
+            earlier = np.fmin(p4.left_date[a], p4.left_date[b])
             cand = [
                 j
                 for j in range(len(ep))
@@ -616,7 +617,7 @@ equals a set of
     taken = {x["right_record"] for x in links if not x["inherited"]}
     todo = sorted(
         (idx_of[u["record"]] for u in unlinked if u["link_type"] == "L6" and u["record"] in idx_of),
-        key=lambda i: (p6.left_date[i], i),
+        key=lambda i: (np.nan_to_num(p6.left_date[i], nan=1e18), i),
     )
     stats = Counter()
     new_links: list = []
@@ -703,7 +704,7 @@ equals a set of
             if b <= a or b in done or p6.l_name[a] != p6.l_name[b]:
                 continue
             tgt = int(p6.l_cents[a] + p6.l_cents[b])
-            cand, cut = open_candidates(p6.l_name[a], min(p6.left_date[a], p6.left_date[b]), tgt)
+            cand, cut = open_candidates(p6.l_name[a], np.fmin(p6.left_date[a], p6.left_date[b]), tgt)
             stats["cap_hits_split"] += int(cut)
             sols = subset_sum([int(p6.r_cents[j]) for j in cand], tgt, nsol) if cand else []
             if sols:

@@ -13,7 +13,11 @@ PURCHASE, SALE = "Physical Purchase", "Physical Sale"
 
 
 def _dates(s: pd.Series) -> np.ndarray:
-    return pd.to_datetime(s).to_numpy("datetime64[D]").astype("int64")
+    """Days since the epoch as floats; a MISSING time is NaN, never the integer minimum (which polluted the lag band)."""
+    t = pd.to_datetime(s)
+    out = t.to_numpy("datetime64[D]").astype("int64").astype(float)
+    out[np.asarray(t.isna())] = np.nan
+    return out
 
 
 def _first_by(df: pd.DataFrame, keys: list, order: list) -> pd.DataFrame:

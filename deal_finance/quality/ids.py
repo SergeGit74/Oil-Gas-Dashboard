@@ -29,7 +29,12 @@ from deal_finance.quality.standardise import id_widths
 
 SPECS = {
     "ctrm_etrm_trades": {"id": "trade_id", "key": ["deal_id", "trade_type", "counterparty", "quantity_mt", "trade_date"]},
-    "invoice_settlement": {"id": "invoice_no", "key": ["deal_id", "vendor", "service", "invoice_line", "amount_usd"]},
+    # the invoice DATE is part of the key (log row 26): rows of one invoice share it (the "Paid" update copies the row), and a
+    # duplicate invoice under another number is dated days later, so it must not be grouped with the original
+    "invoice_settlement": {
+        "id": "invoice_no",
+        "key": ["deal_id", "vendor", "service", "invoice_line", "amount_usd", "invoice_date"],
+    },
     "terminal_events": {"id": "voyage_id", "key": ["deal_id", "vessel", "terminal", "quantity_mt"]},
     "erp_accounting": {"id": "document_no", "key": ["deal_id", "vendor_customer", "amount", "currency", "description"]},
 }
@@ -70,8 +75,81 @@ def _sequence_factor(df, deal, col, in_group_ids: set, y: str, x: str, cfg: dict
     return odds if dx - dy > span else (1.0 / odds if dy - dx > span else 1.0)
 
 
-def repair_ids(std: dict, cfg: dict, ledger: Ledger, queue: ReviewQueue, use_sequence: bool = False) -> dict:
-    """Repair, derive or queue ids table by table. Returns counts by outcome."""
+PHASE5_TABLES = ("invoice_settlement", "ctrm_etrm_trades")  # where a duplicate is a meaningful anomaly candidate
+
+
+def possible_duplicates(ledger, tables: tuple = PHASE5_TABLES):
+    """The Phase 5 view of the `ids.possible_duplicate` flags: one row per flagged row, BOTH numbers, kept as two or merged.
+
+    Restricted to invoices and trades: a damaged voyage or ERP id that stays well-formed looks exactly like two real numbers,
+    so the     flag is noise there. The LEDGER flag stays on every table."""
+    import json
+
+    import pandas as pd
+
+    rows = []
+    for r in ledger.rows:
+        if r["rule"] == "ids.possible_duplicate" and r["table"] in tables:
+            ev = json.loads(r["evidence"])
+            rows.append(
+                {
+                    "table": r["table"],
+                    "source_id": r["source_id"],
+                    "number_as_delivered": r["before"],
+                    "numbers": " / ".join(ev["numbers"]),
+                    "kept_as_two": bool(ev["kept_as_two"]),
+                    "probability": r["confidence"],
+                    "veto_state": ev.get("veto_state"),
+                }
+            )
+    return pd.DataFrame(
+        rows, columns=["table", "source_id", "number_as_delivered", "numbers", "kept_as_two", "probability", "veto_state"]
+    )
+
+
+def _possible_duplicate(ledger, queue, table, sid, rk, idc, row_id, other, p, ev, kept_as_two: bool) -> None:
+    """Flag a pair of WELL-FORMED, different ids that share a record key: a duplicate looks exactly like this. Visible to
+    Phase 5 as an anomaly candidate: a ledger flag and a review item naming BOTH numbers; the number as delivered stays in the
+    raw layer."""
+    numbers = sorted({row_id, other})
+    note = (
+        "kept as two records (the counterpart evidence says there are several)"
+        if kept_as_two
+        else "merged by the id repair: the number as delivered is in the raw layer and in this row's `before`"
+    )
+    ledger.add(
+        table,
+        sid,
+        rk,
+        idc,
+        row_id,
+        row_id,
+        "flag",
+        "ids.possible_duplicate",
+        p,
+        {"numbers": numbers, "kept_as_two": kept_as_two, "note": note, "veto_state": ev.get("veto_state")},
+    )
+    queue.add(
+        "id_possible_duplicate",
+        table,
+        sid,
+        idc,
+        row_id,
+        other,
+        f"possible duplicate: {numbers[0]} and {numbers[1]} share one record key",
+        p,
+        0.0,
+        {"numbers": numbers, "kept_as_two": kept_as_two},
+    )
+
+
+def repair_ids(std: dict, cfg: dict, ledger: Ledger, queue: ReviewQueue, use_sequence: bool = False, veto=None) -> dict:
+    """Repair, derive or queue ids table by table. Returns counts by outcome.
+
+    `veto` (optional, see linkage/veto.py): an object whose `evidence(table, key, ids, has_blank)` returns (state, counterparts,
+    potential records). VETO keeps every id and queues the group; in strict mode a repair that is not CONFIRMed goes to review;
+    otherwise the repair stands. Any repair merging two WELL-FORMED, different ids also writes an `ids.possible_duplicate` flag
+    naming both numbers (a duplicate invoice looks like this), whatever the veto said."""
     ic = cfg["ids"]
     counts = Counter()
     for table, spec in SPECS.items():
@@ -150,6 +228,7 @@ def repair_ids(std: dict, cfg: dict, ledger: Ledger, queue: ReviewQueue, use_seq
                         "probability": round(p, 4),
                     },
                 )
+            vstate = None  # the veto's evidence for this group, computed once and only if needed
             for idx in grp.index:
                 row_id = grp.at[idx, idc]
                 loser = base_id(row_id)
@@ -165,9 +244,32 @@ def repair_ids(std: dict, cfg: dict, ledger: Ledger, queue: ReviewQueue, use_seq
                 sid, rk = grp.at[idx, "source_id"], grp.at[idx, "row_key"]
                 if p >= ic["auto_accept_probability"]:
                     action = "derive" if row_id == "" else "repair"
+                    if veto is not None:
+                        if vstate is None:
+                            vstate = veto.evidence(table, key, set(vc), bool((ids == "").any()))
+                        state, n_cp, n_pot = vstate
+                        counts["veto_" + state.lower().replace(" ", "_")] += 1
+                        ev = {**ev, "veto_state": state, "counterparts": n_cp, "potential_records": n_pot}
+                        if state == "VETO" or (veto.strict and state != "CONFIRM"):
+                            rule = "ids.veto" if state == "VETO" else "ids.strict_review"
+                            why = (
+                                "as many counterpart records as ids: several records, not one record with a damaged id"
+                                if state == "VETO"
+                                else "strict mode: the repair is not confirmed by the counterpart evidence"
+                            )
+                            ledger.add(table, sid, rk, idc, row_id, row_id, "flag", rule, p, {**ev, "proposed": new})
+                            queue.add("id_veto" if state == "VETO" else "id", table, sid, idc, row_id, new, why, p, 0.0, ev)
+                            counts["vetoed" if state == "VETO" else "strict_review"] += 1
+                            if state == "VETO" and loser and valid_pat.match(loser) and valid_pat.match(win):
+                                _possible_duplicate(ledger, queue, table, sid, rk, idc, row_id, new, p, ev, kept_as_two=True)
+                                counts["possible_duplicate"] += 1
+                            continue
                     ledger.add(table, sid, rk, idc, row_id, new, action, "ids.group", p, ev)
                     df.at[idx, idc] = new
                     counts["derived" if row_id == "" else "repaired"] += 1
+                    if action == "repair" and loser and valid_pat.match(loser) and valid_pat.match(win) and loser != win:
+                        _possible_duplicate(ledger, queue, table, sid, rk, idc, row_id, new, p, ev, kept_as_two=False)
+                        counts["possible_duplicate"] += 1
                 elif p >= ic["review_floor"]:
                     ledger.add(table, sid, rk, idc, row_id, row_id, "flag", "ids.review", p, {**ev, "proposed": new})
                     queue.add(

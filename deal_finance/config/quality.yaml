@@ -139,4 +139,26 @@ linkage:
     spread: 1.4826 x MAD                # robust: the p99 rule was tried and rejected, it measures damaged amounts (log row 22)
     tolerance_floor: 0.001
     tolerance_spread_multiple: 3        # tolerance = max(floor, 3 x spread), applied to the bias-corrected error
+  veto:                                # FROZEN before the veto was built or scored (log row 28); pinned by a test
+    policy: positive_evidence_only     # HEADLINE: the veto fires only on positive evidence; no evidence keeps the checkpoint 2 behaviour
+    ablations: [strict, "off"]         # strict: a repair without CONFIRM goes to review; off: checkpoint 2 behaviour (labelled ablations).
+                                       # "off" is quoted: a bare off is the YAML boolean False
+    counterpart_count: deal_aware      # VARIANT B: count only counterparts whose deal id does not conflict with the group's
+                                       # (agree or missing). A blank deal id is "missing", never "disagree"; an ESTABLISHED conflicting id
+                                       # is not used as evidence. Variant A (every counterpart that gates) is distorted by lot sizes that
+                                       # repeat across deals (41% of voyage repairs vetoed against 8%) and is kept only as a reported contrast.
+    potential_records: distinct non-blank ids in the group, plus one if a blank-id row is present
+    veto_if: counterparts >= potential_records, and potential_records >= 2
+    confirm_if: counterparts == 1 and potential_records >= 2
+    otherwise: no evidence
+    reach: [invoice_settlement, ctrm_etrm_trades Physical Purchase and Physical Sale, terminal_events]
+    outside_reach: [erp_accounting, ctrm_etrm_trades Freight and Paper Hedge]   # no counterpart type: they keep the checkpoint 2 behaviour
+  deal_ids_from_links:                 # FROZEN with the veto
+    only_blank_or_not_established: true
+    source: AUTO links only (L4 payments from postings, L6 settlements from trade lines, L3 postings from invoice lines)
+    unanimous_established_source_required: true
+    hops: 1                            # a derived id never sources another derivation
+    applied: after all linking, to a copy
+    established_conflict: flag_never_change
+    fx_rows: listed_as_unresolved      # ERP FX revaluation rows (no party) are never derived
 

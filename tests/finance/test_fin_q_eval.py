@@ -173,3 +173,17 @@ def test_the_checkpoint_3c_linkage_numbers_are_frozen():
     assert (fx["reference"], fx["bias"], fx["tolerance_floor"], fx["tolerance_spread_multiple"]) == ("market_assumptions", "median", 0.001, 3)
     assert fx["spread"] == "1.4826 x MAD"
 
+
+def test_the_checkpoint_3d_veto_and_deal_id_policy_is_frozen():
+    """Fixed before the veto was built or scored (docs/VERIFICATION_LOG.md, rows 26 to 28). A change needs a new dated entry and its own commit."""
+    from deal_finance.settings import load_yaml
+    v = load_yaml("quality.yaml")["linkage"]["veto"]
+    assert v["policy"] == "positive_evidence_only" and v["ablations"] == ["strict", "off"]
+    assert v["counterpart_count"] == "deal_aware"
+    assert v["veto_if"].startswith("counterparts >= potential_records") and v["confirm_if"] == "counterparts == 1 and potential_records >= 2"
+    assert v["otherwise"] == "no evidence"
+    assert "erp_accounting" in v["outside_reach"][0] and "invoice_settlement" in v["reach"]
+    d = load_yaml("quality.yaml")["linkage"]["deal_ids_from_links"]
+    assert d["only_blank_or_not_established"] is True and d["hops"] == 1 and d["established_conflict"] == "flag_never_change"
+    assert d["unanimous_established_source_required"] is True and d["fx_rows"] == "listed_as_unresolved"
+

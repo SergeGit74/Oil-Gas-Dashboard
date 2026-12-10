@@ -469,3 +469,50 @@ day and added 2 the full run does not have; the missing ones had context older t
 **Scoring (3e).** The HEADLINE is the run against an INDEPENDENT FX reference; the run against the generator's own FX table (the same seed)
 is reported as the labelled UPPER BOUND. Pairs are scored as-of (both rows recorded by the day scored).
 
+## Id veto, duplicate invoices and deal ids from links (checkpoint 3d, built)
+
+Code: `deal_finance/linkage/veto.py`, `deal_ids.py`; the hook in `quality/ids.py`; `run_quality(veto="positive" | "strict" | None, stages=(..., "links",
+"link_deals"))`. The policy was FROZEN before the veto was built (`quality.yaml` `linkage.veto` and `linkage.deal_ids_from_links`, pinned by a test, log rows
+26 to 28). Everything below is counts of decisions made, NOT correctness: nothing has been scored against the truth (3e).
+
+**The veto's evidence is a multiplicity test that uses no id.** The engine keys records by the id being judged, so record-level links would always
+say "same record" after a merge. Instead, for a group of rows sharing a key, count the counterpart records that gate to the key by amount (or
+quantity), party and date band, and compare with the potential records (distinct ids, plus one for a blank-id row): VETO if counterparts are at
+least as many (and there are two or more potential records), CONFIRM if exactly one, otherwise no evidence. A VETO keeps every id and queues the
+group; the headline fires ONLY on positive evidence (no evidence keeps the checkpoint 2 behaviour); `strict` (a repair without CONFIRM goes to review) and
+`None` (checkpoint 2) are labelled ablations.
+
+**Variants A and B side by side, and why B.** Unlabelled step 0, one world, the 192 id repairs checkpoint 2 makes:
+A (count every counterpart that gates): CONFIRM 43%, VETO 32%, no evidence 25%.  B (count only counterparts whose deal id does not conflict; a blank
+deal id is "missing", never "disagree"; an established conflicting id is not evidence): CONFIRM 64%, VETO 9%, no evidence 28%. A is distorted by lot
+sizes that repeat across deals (41% of voyage repairs vetoed, one group counted 25 counterparts); B cuts that to 8%. B is the frozen definition.
+The real build reproduces step 0 exactly: invoices CONFIRM 13 / no evidence 4; ERP documents 22 no evidence; trades CONFIRM 12 / VETO 8 / no evidence
+15; voyages CONFIRM 97 / VETO 9 / no evidence 12.
+
+**Reach.** The veto reaches invoices, Physical Purchase and Sale trade lines and voyages (156 of the 192 repairs here). It does NOT reach ERP
+document ids or Freight and Paper Hedge trade rows (no counterpart type here: 36 of 192): they keep the checkpoint 2 behaviour. **3e reports wrong
+repairs INSIDE and OUTSIDE the veto's reach.** What it prevented and what it wrongly blocked are unknown until then.
+
+**Duplicate invoices (log row 26).** Checkpoint 2 merged an identical-key duplicate invoice onto the original's number when the original had more rows
+(its "Paid" update), even when the duplicate was dated later. Fixed: the invoice date is part of the invoice group key (a duplicate dated days
+later is its own group); and any repair that merges two WELL-FORMED, different ids writes an `ids.possible_duplicate` flag (ledger flag and review
+item `id_possible_duplicate`, and the file `dq_possible_duplicates.parquet` / `ids.possible_duplicates(ledger)`) naming BOTH numbers and whether they
+were kept as two. The number as delivered stays in the raw layer and in the ledger's `before`. **The flag is noisy:** on the exploration world 52 of its
+54 flags are on voyage ids (a damaged voyage id that stays well-formed looks exactly like two real numbers), 1 on a trade, 1 on an ERP document, none on
+invoices; The Phase 5 VIEW (`ids.possible_duplicates(ledger)`, `dq_possible_duplicates.parquet`) is therefore RESTRICTED to invoices and trades; the ledger flag and the review items stay on every table; Phase 5 should still combine the flag with other evidence. The generated duplicate (DUP-0001) is not merged: its rate
+is varied, so its amount differs and it falls in another group.
+
+**Missing dates in the 3c engine (log row 27).** A missing time became the integer minimum. Fixed (floats with NaN, a finite filter in the band
+learning). Measured on one world with an identical explicit FX table: the lag bands and the L3, L4, L6 and L1 counts are IDENTICAL before and after
+(this world has no undated invoice or ERP row, and 3 undated voyage groups). A run without an explicit FX table uses a default table whose seed comes
+from `finance.yaml` or `FINANCE_SEED`; a first comparison that used it was confounded (two checkouts resolved different seeds). The run summary now
+records `fx_reference` (explicit or default, and the seed).
+
+**Deal ids from links.** Only a BLANK or NOT-ESTABLISHED deal id is derived, from the AUTO link of the record: a payment from its postings (unanimous and
+established), a settlement from its trade line, an ERP posting from its invoice line. ONE HOP, ORIGINAL IDS ONLY (a derived id is never a source), applied
+after all linking (the engine writes nothing, tested), a REVIEW link only proposes, an established conflicting id is flagged and never changed, an ERP FX
+revaluation row (no party) is never derived and the unresolved ones are listed (`dq_fx_unresolved.parquet`, the reconciling item "FX rows whose deal id
+could not be resolved"). Counts on the exploration world (decisions, not correctness): 28 derived (14 ERP postings, 5 payments, 9 settlements), 40
+established-id conflicts flagged and left unchanged (22 postings, 10 settlements, 8 payments), 18 review proposals, 2 payments unresolved because their
+postings had no established original id, 2 of 76 FX rows unresolved.
+

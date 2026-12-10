@@ -375,3 +375,28 @@ def test_l6_a_trade_line_already_linked_is_not_reused_by_a_split_pair():
     assert set(df["left_record"]) == {"BANK|S-1"}                                              # S-2 + S-3 would also sum to TR-1: it is taken
     assert {u["record"] for u in res["unlinked"].to_dict("records")} >= {"BANK|S-2", "BANK|S-3"}
 
+
+# ---- a missing date (checkpoint 3d finding: it used to become the integer minimum) ---------------------------------------------------
+
+def _lots(n, with_undated=False):
+    trades, voyages = [], []
+    for k in range(n):
+        q = 1000 + 10 * k
+        trades.append(trade(f"TR-{k:03d}", "Buyer Co", q, 500.00, ttype="Physical Purchase", date="2026-09-01", deal=f"DL-{1000 + k}"))
+        voyages.append({"event_time": f"2026-09-{5 + k % 3:02d} 06:00:00", "terminal": "T", "vessel": "MV X", "voyage_id": f"VYG-{k:03d}",
+                        "deal_id": f"DL-{1000 + k}", "event": "Arrival", "quantity_mt": str(q), "laytime_allowed_hr": "24", "status": "Final",
+                        "actual_operation_hr": "20"})
+    if with_undated:
+        voyages.append({**voyages[0], "event_time": "", "voyage_id": "VYG-UND", "deal_id": "DL-1000"})
+    return trades, voyages
+
+
+def test_a_record_with_a_missing_date_never_links_and_does_not_move_the_learned_lag_band():
+    t, v = _lots(30)
+    _, _, _, base = link({"ctrm_etrm_trades": t, "terminal_events": v})
+    t2, v2 = _lots(30, with_undated=True)
+    _, _, _, res = link({"ctrm_etrm_trades": t2, "terminal_events": v2})
+    assert base["summary"]["L1"]["lag_band_learned"] and res["summary"]["L1"]["lag_band"] == base["summary"]["L1"]["lag_band"]
+    assert not any(str(r).endswith("VYG-UND") for r in res["links"]["right_record"])
+    assert res["summary"]["L1"]["lag_band"][1] < 100                                  # not an integer-minimum artefact
+

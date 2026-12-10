@@ -13,9 +13,12 @@ from pathlib import Path
 
 import pandas as pd
 
+from deal_finance.linkage.deal_ids import derive_deal_ids
 from deal_finance.linkage.engine import run_linkage
+from deal_finance.linkage.veto import build_veto
+from deal_finance.quality.deals import Profiles
 from deal_finance.quality.deals import resolve_deals
-from deal_finance.quality.ids import repair_ids
+from deal_finance.quality.ids import possible_duplicates, repair_ids
 from deal_finance.quality.ledger import Ledger
 from deal_finance.quality.load import list_drops, load_raw, raw_checksum
 from deal_finance.quality.manifest import Manifest, rows_total
@@ -38,7 +41,7 @@ def quality_config() -> dict:
 def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: str | None = None, cfg: dict | None = None,
                 use_sequence: bool = False, master: list | None = None, stages: tuple = ("names", "ids", "deals"),
                 mode: str = "full", day=None, state_path=None, window_days: int | None = None, write_state: bool = True,
-                fx_table=None) -> dict:
+                fx_table=None, veto: str | None = None) -> dict:
     """Returns {'std', 'raw', 'ledger', 'queue', 'summary', 'manifest'}; writes files when out_dir is given.
 
     mode="full": every drop. mode="daily" with `day`: loads only the drops in [day - window_days, day]; the window rows are
@@ -52,6 +55,10 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
     and when
     it is None one is built from the configured default seed, which is INDEPENDENT of a generated world unless the seeds
     coincide).
+
+    `veto` ("positive" or "strict") turns on the id veto (linkage/veto.py, frozen policy): the headline is "positive" (it fires
+    only on positive counterpart evidence); "strict" and None (checkpoint 2) are the labelled ablations. "link_deals" in `stages`
+    (after "links") derives bank and ERP deal ids from AUTO links, one hop, after all linking.
 
     use_sequence turns on the id-numbering feature (ablation only: the headline numbers are without it). `master` replaces the
     master name list (the missing-from-master tests). `stages` chooses which checkpoint 2 stages run after the field rules."""
@@ -89,10 +96,22 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
         with manifest.stage("s3_names", rows_total(std, True), ledger, queue) as st:
             stage_counts["names"] = match_names(std, cfg, ledger, queue, master)
             st.rows_out = rows_total(std, True)
+    fx_source = "explicit" if fx_table is not None else "default"
+    fx_ref = fx_table
+    if fx_ref is None and ("links" in stages or veto):
+        fx_ref = default_fx_table(std)
+    vt = None
+    if veto and "ids" in stages:
+        if veto not in ("positive", "strict"):
+            raise ValueError("veto must be 'positive', 'strict' or None")
+        with manifest.stage("s3_veto_evidence", rows_total(std, True), ledger, queue) as st:
+            vt = build_veto(std, cfg, fx_ref, veto)
+            st.rows_out = int(sum(len(v) for v in vt.counts.values()))
     if "ids" in stages:
         with manifest.stage("s3_ids", rows_total(std, True), ledger, queue) as st:
-            stage_counts["ids"] = repair_ids(std, cfg, ledger, queue, use_sequence=use_sequence)
+            stage_counts["ids"] = repair_ids(std, cfg, ledger, queue, use_sequence=use_sequence, veto=vt)
             st.rows_out = rows_total(std, True)
+            st.extra["veto"] = veto
     if "deals" in stages:
         with manifest.stage("s3_deals", rows_total(std, True), ledger, queue) as st:
             stage_counts["deals"] = resolve_deals(std, cfg, ledger, queue, state, day if daily else None)
@@ -101,8 +120,7 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
     link_out = None
     if "links" in stages:
         with manifest.stage("s4_linkage", rows_total(std, True), ledger, queue) as st:
-            link_out = run_linkage(std, cfg, ledger, queue, fx_table if fx_table is not None else default_fx_table(std),
-                                   day if daily else None, span[0] if daily else None)
+            link_out = run_linkage(std, cfg, ledger, queue, fx_ref, day if daily else None, span[0] if daily else None)
             st.rows_out = int(len(link_out["links"]))
             keep = ("estimator", "em_ratio", "auto", "review", "unlinked", "pairs", "seconds", "cap_hits", "lag_band")
             st.extra["linkage"] = {
@@ -111,6 +129,16 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
             }
         counted = ("inherited_links", "outside_window_possible")
         stage_counts["links"] = {k: v for k, v in link_out["summary"].items() if k in counted}
+    deal_links = None
+    if "link_deals" in stages:
+        if link_out is None:
+            raise ValueError("'link_deals' needs 'links' in `stages`")
+        with manifest.stage("s5_deal_ids", rows_total(std, True), ledger, queue) as st:
+            established = Profiles(std, cfg, state, day if daily else None).established
+            deal_links = derive_deal_ids(std, cfg, link_out["links"], established, ledger, queue)
+            st.rows_out = rows_total(std, True)
+            st.extra["deal_ids"] = deal_links["counts"]
+        stage_counts["link_deals"] = deal_links["counts"]
     if raw_hash != {t: int(pd.util.hash_pandas_object(df.astype(str), index=False).sum()) for t, df in raw.items()}:
         raise RawLayerChanged("a raw frame changed during the run")
     after = raw_checksum(synth_root, span)
@@ -141,6 +169,9 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
                "ledger_rows": len(ledger.rows), "ledger_rows_after_standardise": n_after_s1, "review_items": len(queue.rows),
                "by_rule_action": {f"{r}|{a}": n for (r, a), n in sorted(by_rule.items())},
                "review_by_kind": dict(Counter(r["kind"] for r in queue.rows))}
+    if link_out is not None or veto:
+        summary["fx_reference"] = {"source": fx_source, "seed": None if fx_source == "explicit" else _default_seed()}
+    summary["veto"] = veto
     if link_out is not None:
         summary["linkage"] = link_out["summary"]
     manifest_dict = manifest.to_dict()
@@ -158,8 +189,18 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
         if link_out is not None:
             link_out["links"].to_parquet(out / "dq_links.parquet", engine="pyarrow", index=False)
             link_out["unlinked"].to_parquet(out / "dq_unlinked.parquet", engine="pyarrow", index=False)
+        dups = possible_duplicates(ledger)
+        if len(dups):
+            dups.to_parquet(out / "dq_possible_duplicates.parquet", engine="pyarrow", index=False)
+        if deal_links is not None and len(deal_links["fx_unresolved"]):
+            deal_links["fx_unresolved"].to_parquet(out / "dq_fx_unresolved.parquet", engine="pyarrow", index=False)
     return {"std": std, "raw": raw, "ledger": ledger, "queue": queue, "summary": summary, "manifest": manifest_dict,
             "links": link_out}
+
+
+def _default_seed() -> int:
+    from deal_finance.settings import seed as default_seed
+    return int(default_seed())
 
 
 def default_fx_table(std: dict):
