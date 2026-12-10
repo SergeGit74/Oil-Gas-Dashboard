@@ -577,7 +577,7 @@ wrong not seen, 6 wrong prevented and 211 right repairs wrongly vetoed; outside 
 THE VETO COSTS MORE THAN IT SAVES ON THIS DATA: it prevented 3 (and 6) wrong repairs and blocked 88 (and 211) right ones. With the veto off (checkpoint 2) there are 9 (and 20)
 wrong repairs inside the reach and none blocked. DECISION (log row 31): the hypothesis "a multiplicity veto prevents wrong id repairs" was tested on the clean seeds and
 REJECTED. The pipeline default is now OFF (checkpoint 2 behaviour, `linkage.veto.default: "off"`); "positive" and "strict" stay as labelled ablations; the veto and
-deal-id code is not redesigned. The second profile in these figures is sample_rates (the stress profile was not run). Wrong repairs by pattern (realistic_rates, inside + outside): P1 blank filled from another record 2, P2 overwrote a correct id 2, P3 donor
+deal-id code is not redesigned. The second profile in these figures is sample_rates, which is the STRESS profile (a wrong earlier note said the stress profile was not run; log row 32). Wrong repairs by pattern (realistic_rates, inside + outside): P1 blank filled from another record 2, P2 overwrote a correct id 2, P3 donor
 damaged 11, P4 id replaced by a deal id 2, other 1; sample_rates: P1 13, P2 3, P3 8, P4 0, other 1. Strict mode sends the same repairs to review and prevents the
 same 3 and 6.
 
@@ -625,3 +625,72 @@ W42 (the operational mode: 42-day window and state table).
   and L1 differs: AUTO recall 0.818 (467/571) with the veto on, 0.870 (480/552) off (precision 1.0 in both); derived deal ids 27/29 in both. The other worlds were not re-run with the veto off.
 - Time and memory per world were 10 to 19 minutes each; one background job was reaped for low memory after its last world had finished.
 - Nothing here is on real data; the held-out days and the second-seed headline close the whole data-quality phase (checkpoint 4).
+
+## Phase 3: reconciliation, deal view, bridge, as-of and recon_to_gl (built; read the gate result first)
+
+Code: `deal_finance/pnl/` (`canonical.py` with the as-of SQL in `pnl/sql/*.sql` run by DuckDB over pandas frames, `deal_view.py`, `bridge.py`, `recon.py`, `allocation.py`,
+`asof.py`, `recon_gl.py`), `deal_finance/linkage/l2.py` (L2a), scoring in `deal_finance/evaluation/` (`l2_eval.py`, `phase3_report.py`, `phase3_summary.py`, the only code that reads the
+truth). Settings: `config/pnl.yaml` and `config/allocation_bases/v1.yaml`, `v2.yaml`, frozen by `tests/finance/test_fin_pnl_config.py` (log rows 33 to 40). Conventions:
+`docs/DOMAIN_ASSUMPTIONS.md` (every item "to validate with a practitioner"). All figures are measured on SYNTHETIC worlds made by my generator.
+
+### THE GATE: the TERM-0001 walk recovered from the CLEANED data. It closes on few worlds.
+The walk (entry netback 14.0 USD/t to final 6.0: pricing period -3.0, FX -0.8, freight provisional to actual -1.5, late demurrage -2.2, cost reallocation -0.5) is computed from the cleaned
+tables only (never the truth), with tolerances fixed before the first computation (0.15 USD/t per component, 0.25 USD/t on the residual; log row 33). Result with the final code, per world
+and as-of day (seeds 11 to 14 are the clean range, 20260101 the exploration world, both profiles):
+
+| profile | as-of baseline end | as-of last built day |
+|---|---|---|
+| realistic_rates | passes on 2 of 5 worlds (seeds 11, 14); fails on 12, 13, 20260101 | passes on 1 of 5 (seed 11); fails on 12, 13, 14, 20260101 |
+| sample_rates (the stress profile) | passes on 0 of 5 | passes on 1 of 5 (seed 12); fails on 11, 13, 14, 20260101 |
+
+On the passing world (seed 11, realistic_rates) the walk is: entry 14.00, price -3.00, FX -0.80, freight -1.50, demurrage -2.20, reallocation -0.42 (the planted -0.5, a 0.08 difference from a
+9,180 USD credit reallocation on the same deal), final 6.08, residual 0.00. **The gate therefore does not pass in general.** The failures are in the cleaned data, not in a tolerance:
+ - **A stray or missing lot** (most failures): one version of a trade line carries a damaged deal id that nothing in the cleaned data can correct, so a sale or purchase lot is attributed to the
+   wrong deal; the deal then has 5 sale lots against 4 purchase lots (or the reverse), and every per-tonne figure is diluted or wrong. The bridge reports `quantity_conflict` for it.
+ - **Scale slips left in the cleaned data** (stress profile): a quantity of 30,150,000 MT or a price component of -143,641 USD/t. 3 of the 5 slips seen on seed 11 carried no flag at all.
+ - On the stress profile, seeds 11 and others fail with the components off without a flagged defect (entry 14.0, final 6.5): not diagnosed.
+**This result is not a first-pass result.** Four definition problems were found by inspecting runs and fixed before the figures above (log rows 34, 35, 36, 40): the one-deal-per-line rule, the
+entry view, the invoice-line key (the vendor name had an unresolved variant), and the plausibility quarantine. Before the quarantine and the final fixes the gate passed on 1 of 10 worlds; the
+first run on seed 11 gave a price component of +134.4. The tolerances never changed and nothing was tuned to a planted value.
+
+### L2a, freight invoice line to freight trade line (score against the link truth; AUTO precision and recall with the counts, seeds 11 to 14, seed 20260101 separate)
+realistic_rates, last built day: AUTO precision 1.000 (649/649), AUTO recall 0.821 to 0.924 (649/740), AUTO+REVIEW recall 0.950 to 0.975 (715/740); 20260101: 166/167 and 0.865. At the baseline end:
+AUTO precision 1.000 (508/508), AUTO recall 0.846 to 0.952, AUTO+REVIEW recall 0.967 to 0.992. sample_rates (stress), last built day: AUTO precision 0.995 to 1.000 (643/644), AUTO recall 0.783 to 0.861
+(641/787), AUTO+REVIEW recall 0.922 to 0.964 (733/787); baseline end: AUTO precision 1.000 (467/467), AUTO recall 0.770 to 0.905, AUTO+REVIEW 0.919 to 0.974. The voyage-completion-date tie-breaker is
+almost unused: on seed 11 there is ONE equal-lots class (the scenario deal) and the date order agrees with the trade-line order. The generator's freight invoices are exact and tidy, so these are upper bounds.
+L2b (demurrage) is not built (decision D5). The accrual to invoice link per lot is an unlabelled evidence check only (seed 11: 303 of 540 accruals reversed; 280 of 332 reversals followed by a final
+posting of the same deal and vendor within 3 days).
+
+### Reconciliation layers (AUTO matched, REVIEW pending, no link open; scan-only rows are unrecovered until checkpoint 4)
+Pooled over seeds 11 to 14, realistic_rates, last built day: trade to terminal 2165 of 2666 matched (0.81), 307 pending, 194 open; trade to invoice (freight only) 649 of 1367 matched (0.47, the
+rest are freight lines not invoiced yet or other services awaiting L2b), 68 pending, 650 open; invoice to ERP 2015 of 2578 (0.78), 366 pending, 197 open; ERP to bank 1115 of 1698 (0.66), 313
+pending, 270 open. The stress profile is in the same range. Trade to price (seed 11): 276 floating-price trades matched to a full benchmark window, 0 partial, 3 unmatched, 45 pending (window not ended).
+One-to-one fan-out is 0 everywhere. **A join defect was found:** repeated ERP document numbers make one L4 link appear twice at record level (1 to 9 pairs per world); the layer counts and drops them
+(`repeated_pairs_dropped`, log row 39); the engine is unchanged.
+
+### Allocation bases, as-of and the other controls
+Allocation bases v1 (by volume) and v2 (by days) are versioned; a P&L figure names its basis. `pnl_as_of(T, basis)` uses `recorded_at <= T`; the snapshot written from data physically cut at the baseline
+end is reproduced exactly on the larger later data in every clean world, and the leakage check found no row recorded after T in any as-of view (both as-of days, all worlds). Every stage records seconds and
+rows in a manifest (Phase 3 stages: a few seconds each; the whole analysis about 25 to 30 seconds per world; the quality run about 55 to 150 seconds, with one outlier: sample_rates 20260101 took 2507 s
+in the quality run, unexplained).
+
+### recon_to_gl (items sum to the difference in every world; the sum is asserted)
+Items: purchase cost not booked in the GL (the ERP has no purchase-cost account), revenue difference, invoice not yet posted, GL open accrual, translation and rounding, unexplained line difference,
+GL postings without a deal, and "FX rows whose deal id could not be resolved" (listed: 4 to 7 rows per world). On seed 11 (last built day, USD million): operational P&L 147, GL P&L 4,346, difference
+-4,199 = purchase cost not booked -7,245, revenue difference +2,120, unexplained line difference +1,300, GL postings without a deal -371, invoice not yet posted -3, FX rows unresolved -0.02.
+**Do not read this as a good reconciliation:** the "unexplained" and "revenue" items are large because value damage that is not yet repaired or quarantined (scale slips under the quarantine limits, stray lots)
+flows into both views. The reconciliation is correct by construction (the items add up) but not yet informative.
+
+### Daily mode (items 6a to 6c)
+Not proven equal to a full run on long worlds (see the 3e section): the 42-day window and later-arriving data explain most of the difference; a state-table difference on a 42-day world is unexplained.
+Split by day index on that world, the differences do NOT concentrate on the early days (first third of the days: 2 of 14 differ, 1.2% of ledger rows; middle third: 13 of 14, 2.0%; last third: 9 of 14,
+0.85%), so a cold-start rebuild of the state table is not indicated and was not changed. The "rebuild then daily against a no-state run" test is NOT built (decision D7). The linkage headline
+figures stay labelled "measured with the veto on" until they are re-measured with the veto off (the default) in checkpoint 4 on fresh seeds and held-out days.
+
+### For Phase 5 (6d)
+Link conflicts are **not** an anomaly signal for wrong-deal costs: of 425 established-id conflicts only 2 involved a planted wrong-deal invoice (1 of 229 on the stress profile). Wrong-deal detection must
+compare invoices with trades and contract rates instead.
+
+### What could not be verified here
+The gate on real data; the cause of the stress-profile failures without a flagged defect; whether a better line-level deal-id repair would close the walk (the data-quality phase owns it); the 2507-second
+quality run; recon_to_gl against a real ledger; every number is on the generator's exact, tidy data.

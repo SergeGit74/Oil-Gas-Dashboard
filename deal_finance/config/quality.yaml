@@ -155,6 +155,11 @@ linkage:
     otherwise: no evidence
     reach: [invoice_settlement, ctrm_etrm_trades Physical Purchase and Physical Sale, terminal_events]
     outside_reach: [erp_accounting, ctrm_etrm_trades Freight and Paper Hedge]   # no counterpart type: they keep the checkpoint 2 behaviour
+  l2:                                  # FROZEN before L2a was scored (log row 37); pinned by a test
+    quantity_tolerance_mt: 1.0         # freight trade line and freight invoice line: equal quantity within this
+    accrual_window_days: 3             # evidence check only: a reversal and a final invoice posting of the same deal and vendor within this many days
+    pairing: unique_by_deal_and_quantity_else_ordered_by_voyage_completion_date   # equal lots: AUTO only if the completion-date order equals the trade-line order
+    demurrage_l2b: not_built           # decision D5
   deal_ids_from_links:                 # FROZEN with the veto
     only_blank_or_not_established: true
     source: AUTO links only (L4 payments from postings, L6 settlements from trade lines, L3 postings from invoice lines)

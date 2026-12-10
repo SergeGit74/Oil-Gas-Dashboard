@@ -1,0 +1,6 @@
+# Allocation basis v2: a shared cost is split by DAYS in use (storage and demurrage days), volume for the rest. SYNTHETIC. To validate with a practitioner.
+version: v2
+rule: by_days
+applies_to: [storage, demurrage, inspection, agency, reallocation]
+fallback: by_volume
+note: "Days in use come from terminal events (first to last event of the lot); lots without events fall back to volume."

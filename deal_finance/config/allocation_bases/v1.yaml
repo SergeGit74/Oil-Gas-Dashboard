@@ -1,0 +1,5 @@
+# Allocation basis v1: a shared cost is split across the deals and lots that used it by VOLUME (loaded tonnes). SYNTHETIC. To validate with a practitioner.
+version: v1
+rule: by_volume
+applies_to: [storage, inspection, agency, reallocation]
+note: "Shared costs follow loaded tonnes; a cost already booked to one deal is not split."

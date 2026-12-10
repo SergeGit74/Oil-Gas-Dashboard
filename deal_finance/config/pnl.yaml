@@ -1,0 +1,36 @@
+# Phase 3 settings. SYNTHETIC DATA ONLY. Every number here was written BEFORE the first bridge or reconciliation was computed on cleaned data
+# (docs/VERIFICATION_LOG.md, row 33) and is pinned by tests/finance/test_fin_pnl_config.py. A change needs a dated log row and both figures.
+bridge:
+  attribution_order: [price, fx, freight, demurrage, reallocation, other]   # fixed: order changes the split (price first, then FX, then costs)
+  tolerance_per_component_usd_mt: 0.15      # a component counts as recovered when within this of the scenario's configured impact
+  residual_tolerance_usd_mt: 0.25           # the walk CLOSES when |residual| is at most this (USD per tonne of loaded quantity)
+  gate: report_plainly                      # a failed gate is reported with its residual and is never tuned to pass
+  scenario_deal_rule: scenario_spec_match   # TERM-0001 is found from synth_spec.yaml (commodity, lots, lot quantity), never from the truth store
+deal_view:
+  cost_lines: [freight, storage, inspection, agency, demurrage, claim, fx, reallocation, other]
+  source_priority: [invoice, erp_posting, erp_accrual, trade_estimate]       # the first source that has the line wins; its name is kept
+  quantity_basis: loaded_sale_lots                                          # loaded tonnes = latest physical sale lots, once per lot
+  fx_rate_choice: invoice_date
+reconciliation:
+  layers: [trade_terminal, trade_invoice, invoice_erp, erp_bank, trade_price]
+  matched: auto_links
+  pending: review_links
+  open: unlinked
+  scan_only_rows: unrecovered_until_checkpoint_4
+  amount_tolerance_usd: 1.0                 # a break is reported when matched documents differ by more than this
+  price_tolerance_usd_mt: 0.01
+as_of:
+  snapshot_every: day
+  rule: recorded_at <= T                    # a plain date T means the end of that day
+allocation:
+  default_basis: v1
+canonical:
+  tie_rule: most_sibling_lines_same_date_and_counterparty_then_earliest   # log row 35
+  trade_line_deal: modal_nonblank_over_versions    # a trade line belongs to ONE deal; ties go to the earliest version; lines changed are counted and reported (log row 34)
+  plausibility:                                    # log row 40: a value beyond these is quarantined and listed, never used
+    max_trade_quantity_mt: 1000000
+    max_trade_price_usd_mt: 10000
+    max_amount_usd: 1000000000
+entry_view:
+  known_lines: [freight, storage, inspection, agency]   # taken from the earliest source that has the line, at its first recorded amount
+  contingent_lines: [demurrage, claim, fx, reallocation] # zero at entry unless a posting existed when the deal was first recorded
