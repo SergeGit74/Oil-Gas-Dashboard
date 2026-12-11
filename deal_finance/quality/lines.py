@@ -293,3 +293,115 @@ def repair_scale(std: dict, links: pd.DataFrame, cfg: dict, ledger, queue) -> di
                 )
                 counts["flagged_no_source"] += 1
     return dict(counts)
+
+
+def _norm_name(x) -> str:
+    import re
+
+    return re.sub(r"[^a-z0-9]+", " ", str(x).lower()).strip()
+
+
+def _well_formed(key, width) -> bool:
+    import re
+
+    m = re.match(r"^TR-(\d+)$", str(key))
+    return bool(m) and (width is None or len(m.group(1)) == width)
+
+
+def relink_lines(std: dict, cfg: dict, ledger, queue) -> dict:
+    """Phase 3E: re-link an orphan trade version to its line (config quality.yaml lines.relink). Runs AFTER the deal ids are
+    repaired. Changes only `trade_line_key` (the trade id stays as delivered); every change or flag is a ledger row.
+    No truth is read."""
+    import re
+
+    from rapidfuzz import fuzz
+
+    rc = cfg["lines"]["relink"]
+    t = std[TABLE]
+    use = t[t["dq_use"] & (t["deal_id"].astype(str) != "")]
+    widths = Counter(len(m.group(1)) for k in t["trade_line_key"] if (m := re.match(r"^TR-(\d+)$", str(k))))
+    width = widths.most_common(1)[0][0] if widths else None
+    qtol, simin = float(rc["quantity_tolerance_mt"]), float(rc["counterparty_similarity_min"])
+    ptol = float(rc["price_tolerance_rel"])
+    key_rows = {k: set(g.index) for k, g in use.groupby("trade_line_key")}
+    counts: Counter = Counter()
+    clusters = []
+    for _, g in use.groupby(["deal_id", "trade_type", "trade_date"], sort=False):
+        order = g.sort_values(["quantity_mt", "recorded_at"], kind="stable")
+        groups: list = []                                                  # (quantity, name, [idx])
+        for idx, q, cp in zip(order.index, order["quantity_mt"], order["counterparty"]):
+            for grp in groups:
+                if abs(grp[0] - q) <= qtol and fuzz.ratio(grp[1], _norm_name(cp)) / 100.0 >= simin:
+                    grp[2].append(idx)
+                    break
+            else:
+                groups.append((q, _norm_name(cp), [idx]))
+        clusters += [grp[2] for grp in groups if len(grp[2]) > 1]
+    for ix in clusters:
+        rows = t.loc[ix].sort_values("recorded_at", kind="stable")
+        per_day = Counter(rows["recorded_at"])
+        m = max(per_day.values())
+        if m == 1 and rows["trade_line_key"].nunique() == 1:
+            continue
+        lines: list = []                                                   # each: {"idx": [...], "days": set}
+        unresolved: list = []
+        if m == 1:
+            lines = [{"idx": list(rows.index), "days": set(rows["recorded_at"])}]
+        else:
+            seed_day = next(d for d in rows["recorded_at"] if per_day[d] == m)
+            for i in rows.index[rows["recorded_at"] == seed_day]:
+                lines.append({"idx": [i], "days": {seed_day}})
+            for i in rows.index[rows["recorded_at"] != seed_day]:
+                day, key, price = rows.at[i, "recorded_at"], rows.at[i, "trade_line_key"], float(rows.at[i, "price_usd_mt"])
+                free = [ln for ln in lines if day not in ln["days"]]
+                same_key = [ln for ln in free if any(t.at[j, "trade_line_key"] == key for j in ln["idx"])]
+                tol_p = ptol * max(abs(price), 1e-9)
+                by_price = [ln for ln in free if any(abs(float(t.at[j, "price_usd_mt"]) - price) <= tol_p for j in ln["idx"])]
+                for cand, how, conf in (
+                    (same_key, "same key", float(rc["confidence_one_line"])),
+                    (by_price, "same price", float(rc["confidence_by_price"])),
+                    (free, "only free line", float(rc["confidence_only_free_line"])),
+                ):
+                    if len(cand) == 1:
+                        cand[0]["idx"].append(i)
+                        cand[0]["days"].add(day)
+                        cand[0].setdefault("how", {})[i] = (how, conf)
+                        break
+                else:
+                    unresolved.append((i, free))
+        for ln in lines:
+            keys = [t.at[j, "trade_line_key"] for j in ln["idx"]]
+            if len(set(keys)) < 2:
+                continue
+            wf = [k for k in dict.fromkeys(keys) if _well_formed(k, width)]
+            votes = Counter(keys)
+            first = {k: min(t.at[j, "recorded_at"] for j in ln["idx"] if t.at[j, "trade_line_key"] == k) for k in votes}
+            pool = wf or list(votes)
+            held_elsewhere = {k for k in votes if key_rows.get(k, set()) - set(ix)}     # a collision
+            pool = [k for k in pool if k not in held_elsewhere] or pool
+            canon = sorted(pool, key=lambda k: (-votes[k], first[k], k))[0]
+            name = "one_line" if len(wf) == 1 else "rival_keys" if len(wf) > 1 else "no_well_formed_key"
+            base_conf = float(rc["confidence_" + name])
+            for j in ln["idx"]:
+                cur = t.at[j, "trade_line_key"]
+                if cur == canon:
+                    continue
+                how, conf = ln.get("how", {}).get(j, ("one line per drop", base_conf))
+                conf = min(conf, base_conf)
+                ev = {"keys": dict(votes), "canonical": canon, "cluster_rows": len(ix), "lines": len(lines), "how": how}
+                if conf >= float(rc["auto_min_confidence"]):
+                    _set(std, ledger, queue, TABLE, j, "trade_line_key", canon, "repair", "lines.relink", conf, ev)
+                    counts["relinked"] += 1
+                else:
+                    _flag(std, ledger, queue, TABLE, j, "trade_line_key", canon, "lines.relink", conf, ev,
+                          "a trade version that looks like another line's version; not enough evidence to re-link")
+                    counts["flagged"] += 1
+        for i, free in unresolved:
+            cur = t.at[i, "trade_line_key"]
+            ev = {"candidates": [t.at[ln["idx"][0], "trade_line_key"] for ln in free], "cluster_rows": len(ix)}
+            proposed = ev["candidates"][0] if ev["candidates"] else cur
+            why = "several identical lots could own this version; not linked"
+            conf = float(rc["confidence_ambiguous"])
+            _flag(std, ledger, queue, TABLE, i, "trade_line_key", proposed, "lines.relink", conf, ev, why)
+            counts["flagged_ambiguous"] += 1
+    return dict(counts)

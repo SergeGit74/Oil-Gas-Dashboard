@@ -20,7 +20,7 @@ from deal_finance.quality.deals import Profiles
 from deal_finance.quality.deals import resolve_deals
 from deal_finance.quality.ids import possible_duplicates, repair_ids
 from deal_finance.quality.ledger import Ledger
-from deal_finance.quality.lines import repair_deal_ids, repair_scale
+from deal_finance.quality.lines import relink_lines, repair_deal_ids, repair_scale
 from deal_finance.quality.load import list_drops, load_raw, raw_checksum
 from deal_finance.quality.manifest import Manifest, rows_total
 from deal_finance.quality.names import match_names
@@ -162,6 +162,8 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
                 "deal_id": repair_deal_ids(std, link_out["links"], cfg, ledger, queue, established),
                 "scale": repair_scale(std, link_out["links"], cfg, ledger, queue),
             }
+            if cfg["lines"]["relink"]["enabled"]:
+                lines_counts["relink"] = relink_lines(std, cfg, ledger, queue)
             st.rows_out = rows_total(std, True)
             st.extra["lines"] = lines_counts
         stage_counts["lines"] = lines_counts
