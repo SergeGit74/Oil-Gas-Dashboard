@@ -25,3 +25,17 @@ def test_the_l2_settings_are_frozen():
     l2 = load_yaml("quality.yaml")["linkage"]["l2"]
     assert l2["quantity_tolerance_mt"] == 1.0 and l2["accrual_window_days"] == 3 and l2["demurrage_l2b"] == "not_built"
     assert l2["pairing"] == "unique_by_deal_and_quantity_else_ordered_by_voyage_completion_date"
+
+
+def test_the_line_level_repair_settings_are_frozen():
+    ln = load_yaml("quality.yaml")["lines"]
+    d, sc = ln["deal_id"], ln["scale"]
+    assert d["sources_needed"] == 2 and d["profile_min_other_lines"] == 1 and d["confidence_two"] == 0.95 and d["confidence_three_or_more"] == 0.98
+    assert sc["ratio_band"] == [0.2, 5.0] and sc["tolerance_rel"] == 0.01 and sc["sources_needed"] == 2 and sc["benchmark_band_rel"] == 0.5
+    assert sc["confidence_two"] == 0.95 and sc["confidence_one"] == 0.5 and sc["confidence_none"] == 0.3
+
+
+def test_the_recon_to_gl_trace_settings_are_frozen():
+    r = load_yaml("pnl.yaml")["recon_to_gl"]
+    assert r["dashboard_max_unexplained_share"] == 0.10 and r["offset_tolerance_rel"] == 0.01 and r["revenue_match_tolerance_rel"] == 0.25
+    assert r["causes"][-1] == "unexplained" and "unbooked_purchase_cost" in r["causes"] and len(r["causes"]) == 11

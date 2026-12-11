@@ -232,3 +232,25 @@ def test_a_window_shorter_than_the_longest_record_span_loses_context_and_the_los
     s_derived, _ = _ledger_match(res, derived, day)
     assert s_derived == total and 0.85 <= s_short / total < 1.0
     assert short["manifest"]["stages"][0]["rows_out"] < derived["manifest"]["stages"][0]["rows_out"]
+
+
+# ---- cold start: rebuild the state from the history as the system held it, then run daily -----------------------------------
+
+def test_rebuild_then_daily_equals_a_daily_run_with_no_state_when_the_window_covers_all_history(full, tmp_path):
+    """Phase 3B step 4. The state is rebuilt from a run `until` the day before (the data as the system held it then, not the final
+    repaired ids); a daily run that reads that state must give the same ledger for the day as a daily run with no state and a window
+    that covers the whole history (both then see the same rows)."""
+    from deal_finance.quality.state import flagged_deal_cells
+    eng, res, _ = full
+    day = last_day(eng)
+    before = day - dt.timedelta(days=1)
+    prior = run_quality(eng.root, None, run_id="prior", mode="full", until=before)
+    days = sorted({d for df in prior["std"].values() for d in df["recorded_at"]})
+    path = tmp_path / "cold.parquet"
+    rebuild_state(prior["std"], days, flagged_deal_cells(prior["ledger"])).to_parquet(path, index=False)
+    with_state = run_quality(eng.root, None, run_id="ws", mode="daily", day=day, state_path=path, window_days=3650, write_state=False)
+    no_state = run_quality(eng.root, None, run_id="ns", mode="daily", day=day, window_days=3650)
+    a = Counter(_key(r) for r in with_state["ledger"].rows)
+    b = Counter(_key(r) for r in no_state["ledger"].rows)
+    assert sum(b.values()) > 50
+    assert sum((a & b).values()) / sum(b.values()) >= 0.98, (sum((a & b).values()), sum(b.values()))

@@ -400,3 +400,18 @@ def test_a_record_with_a_missing_date_never_links_and_does_not_move_the_learned_
     assert not any(str(r).endswith("VYG-UND") for r in res["links"]["right_record"])
     assert res["summary"]["L1"]["lag_band"][1] < 100                                  # not an integer-minimum artefact
 
+
+
+def test_the_work_limit_stops_the_split_search_reports_it_and_never_raises(built_no_scans):
+    """Phase 3B step 6: a limit of one microsecond must give a normal result with work_limit_hit set; the default run does not hit it."""
+    import copy
+
+    from deal_finance.quality.run import quality_config, run_quality
+    eng, _ = built_no_scans
+    cfg = copy.deepcopy(quality_config())
+    assert cfg["linkage"]["work_limit_seconds"] == 600
+    cfg["linkage"]["work_limit_seconds"] = 1e-9
+    res = run_quality(eng.root, None, run_id="wl", stages=("names", "ids", "deals", "links"), cfg=cfg)
+    assert res["summary"]["stage_counts"]["links"]["work_limit_hit"] is True
+    assert res["manifest"]["stages"][-1]["linkage"]["L6"]["work_limit_hit"] is True
+    assert res["manifest"]["stages"][-1]["rows_out"] > 100                      # the exact passes still linked records

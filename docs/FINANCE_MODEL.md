@@ -672,7 +672,7 @@ One-to-one fan-out is 0 everywhere. **A join defect was found:** repeated ERP do
 Allocation bases v1 (by volume) and v2 (by days) are versioned; a P&L figure names its basis. `pnl_as_of(T, basis)` uses `recorded_at <= T`; the snapshot written from data physically cut at the baseline
 end is reproduced exactly on the larger later data in every clean world, and the leakage check found no row recorded after T in any as-of view (both as-of days, all worlds). Every stage records seconds and
 rows in a manifest (Phase 3 stages: a few seconds each; the whole analysis about 25 to 30 seconds per world; the quality run about 55 to 150 seconds, with one outlier: sample_rates 20260101 took 2507 s
-in the quality run, unexplained).
+in the quality run; Phase 3B found and fixed the cause, see below).
 
 ### recon_to_gl (items sum to the difference in every world; the sum is asserted)
 Items: purchase cost not booked in the GL (the ERP has no purchase-cost account), revenue difference, invoice not yet posted, GL open accrual, translation and rounding, unexplained line difference,
@@ -684,7 +684,7 @@ flows into both views. The reconciliation is correct by construction (the items 
 ### Daily mode (items 6a to 6c)
 Not proven equal to a full run on long worlds (see the 3e section): the 42-day window and later-arriving data explain most of the difference; a state-table difference on a 42-day world is unexplained.
 Split by day index on that world, the differences do NOT concentrate on the early days (first third of the days: 2 of 14 differ, 1.2% of ledger rows; middle third: 13 of 14, 2.0%; last third: 9 of 14,
-0.85%), so a cold-start rebuild of the state table is not indicated and was not changed. The "rebuild then daily against a no-state run" test is NOT built (decision D7). The linkage headline
+0.85%), so a cold-start rebuild of the state table is not indicated and was not changed. The "rebuild then daily against a no-state run" test was built in Phase 3B (below). The linkage headline
 figures stay labelled "measured with the veto on" until they are re-measured with the veto off (the default) in checkpoint 4 on fresh seeds and held-out days.
 
 ### For Phase 5 (6d)
@@ -692,5 +692,30 @@ Link conflicts are **not** an anomaly signal for wrong-deal costs: of 425 establ
 compare invoices with trades and contract rates instead.
 
 ### What could not be verified here
-The gate on real data; the cause of the stress-profile failures without a flagged defect; whether a better line-level deal-id repair would close the walk (the data-quality phase owns it); the 2507-second
-quality run; recon_to_gl against a real ledger; every number is on the generator's exact, tidy data.
+The gate on real data; the cause of the stress-profile failures without a flagged defect; whether a better line-level deal-id repair would close the walk (the data-quality phase owns it); recon_to_gl against a real ledger; every number is on the generator's exact, tidy data.
+
+## Phase 3B: line-level repair, the gate on repaired data, the GL trace, daily cold start, work limit
+All rules were frozen in config with a pin test and a dated log row before scoring (rows 42, 43, 44); nothing was tuned on scored data. The TERM-0001 gate was not an optimisation target.
+
+**Line repair (`quality/lines.py`, stage `lines`).** Deal ids on trade lines (single-version lines included) are repaired when two independent views (voyage via L1, other versions of the line, deal profile, freight invoice quantity,
+ERP revenue) propose the same established deal; one view is a flag with the proposal. Scale slips (quantity, price) are repaired when two sources agree on the /1000 or x1000 value, otherwise flagged with the proposal.
+Scored against the mess truth, seeds 11 to 14 (20260101 separate in the JSONs): trade deal ids right 54-61% -> 77-81% (realistic, 470 damaged cells), 62-69% -> 74-83% (stress, 882). Of the stage's deal-id changes
+about 17% are FALSE repairs on undamaged cells (realistic 21 of 126, stress 18 of 130): damaged ids that collide with another line's id corrupt every key-based view. Not tuned; a line-consistency check is a candidate v2.
+Scale slips are all-but-always found (trade price recall 1.0 after, trade quantity 1.0; all tables 0.82-0.94 realistic, 0.84-0.90 stress, a range over seeds). Exact repair of trade quantity 0.00-0.40 (realistic) and
+0.18-0.23 (stress): quantity slips usually have one source only and are flagged with the proposal. Scale false repairs on clean cells: 0 in every world.
+
+**The gate on repaired data (16 worlds).** Realistic: clean seeds 11-14 passes 2 of 4 at the baseline end and 1 of 4 at the last built day; FRESH seeds 21-23 (run once): 0 of 3 and 0 of 3. Stress: 0 of 4 and 0 of 4; fresh 0 of 3 and 0 of 3.
+The gate does not close in general. Silent failures (failing walks with no flag in the cleaned data): 0 in every group, **but the flag test is broad** (any review-queue item on the deal's rows, a quantity conflict, a quarantined
+value or a pipeline flag counts), so this is weak evidence that failures are visible: a reviewer would see a flag on almost any deal. A narrower flag would be a better silent-failure test.
+
+**recon_to_gl trace (config pnl.yaml `recon_to_gl`, 11 frozen causes, dashboard threshold 0.10 of the gross difference).** Pooled on seeds 11-14 realistic: purchase cost not booked 76%, revenue not yet posted 20%,
+unexplained 1.7%. Unexplained share per world: realistic 0.8-12.1% (seed 11 above the threshold), stress up to 23.5% (seeds 11, 14, 21 above). It stays OFF every dashboard output.
+
+**Allocation.** The as-of walk shows the reallocation shift under basis v1 (volume) vs v2 (days); in the generated worlds 148 of lots (realistic) and 91 (stress) change share between v1 and v2 over 104 and 78 net-zero pairs.
+
+**Daily mode.** `run_quality(until=day)` gives the run on the data as held on that day. The "rebuild then daily vs no-state" test passes (>= 98% of the day's ledger rows equal). Measured on the short world: 76 of 77 ledger rows identical;
+state rebuilt from the until-run equals the final-run state in 6127 of 6135 rows, the 8 differences in the last days, so the earlier cold-start hypothesis is not supported and nothing was changed. PROVEN: rebuild + daily on the short world
+with a window covering the history. NOT PROVEN: equality on long worlds with a 42-day window (later-arriving data and the window explain most of it).
+
+**Work limit.** The 2507 s run was one line: `right.iloc[j]["rec_key"]` in the L6 split search (2433 of 2439 s). Fixed with a key array (same links), linkage 2439 s -> 2.8 s on that world. A stage-level limit
+(`linkage.work_limit_seconds`, 600) stops the L6 split search, reports `work_limit_hit` in the summary and manifest, and never raises. Only this loop has a limit; other stages were 1-20 s.

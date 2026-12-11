@@ -622,12 +622,23 @@ equals a set of
     stats = Counter()
     new_links: list = []
     done: set = set()
+    r_key = right["rec_key"].to_numpy(dtype=object)  # row access by position in a loop cost 2400 s on one world (log row 44)
+    t_start = time.perf_counter()
+    limit_s = float(lk.get("work_limit_seconds", 0) or 0)
+
+    def over_limit() -> bool:
+        """Stage-level work limit (config linkage.work_limit_seconds, 0 = off): when it is passed the search stops, the
+        remaining settlements stay unlinked and the stage reports `work_limit_hit`. Never an exception, never a hang."""
+        if limit_s and time.perf_counter() - t_start > limit_s:
+            stats["work_limit_hit"] = 1
+            return True
+        return False
 
     def open_candidates(i_party, earlier, target):
         cand = [
             j
             for j in range(len(right))
-            if right.iloc[j]["rec_key"] not in taken
+            if r_key[j] not in taken
             and p6.r_name[j] == i_party
             and lo_b <= (earlier - p6.right_date[j]) <= hi_b
             and p6.r_cents[j] <= target
@@ -682,6 +693,8 @@ equals a set of
 
     # a single settlement equal to the sum of several open trade lines
     for i in todo:
+        if over_limit():
+            break
         cand, cut = open_candidates(p6.l_name[i], p6.left_date[i], int(p6.l_cents[i]))
         stats["cap_hits_single"] += int(cut)
         sols = subset_sum([int(p6.r_cents[j]) for j in cand], int(p6.l_cents[i]), nsol) if len(cand) > 1 else []
@@ -694,11 +707,13 @@ equals a set of
             stats["ambiguous"] += int(amb)
             done.add(i)
             if not amb:
-                taken.update(right.iloc[j]["rec_key"] for j in members)
+                taken.update(r_key[j] for j in members)
     # a part of a split: two unlinked settlements of one party and direction whose SUM equals a set of open trade lines
     for a in todo:
         if a in done:
             continue
+        if over_limit():
+            break
         found = []
         for b in todo:
             if b <= a or b in done or p6.l_name[a] != p6.l_name[b]:
@@ -717,7 +732,7 @@ equals a set of
             stats["ambiguous"] += int(amb)
             done.update([a, b])
             if not amb:
-                taken.update(right.iloc[j]["rec_key"] for j in members)
+                taken.update(r_key[j] for j in members)
     still = [u for u in unlinked if not (u["link_type"] == "L6" and u["record"] in idx_of and idx_of[u["record"]] in done)]
     stats["unexplained"] = sum(1 for u in still if u["link_type"] == "L6")
     return new_links, still, dict(stats)
@@ -805,6 +820,7 @@ def run_linkage(std: dict, cfg: dict, ledger, queue, fx_table: pd.DataFrame, del
             summary[name]["assignment"] = extra
             summary[name]["subset_sum_cap"] = int(lk["subset_sum_cap"])
             summary[name]["cap_hits"] = extra.get("cap_hits_single", 0) + extra.get("cap_hits_split", 0)
+            summary[name]["work_limit_hit"] = bool(extra.get("work_limit_hit", 0))
         if name == "L3":
             summary[name]["fx"] = p.fx_info
     pay, ep = rec["payments"], rec["postings"]
@@ -841,6 +857,7 @@ def run_linkage(std: dict, cfg: dict, ledger, queue, fx_table: pd.DataFrame, del
         else pd.DataFrame(columns=LINK_COLUMNS + ["carrier"])
     )
     summary["inherited_links"] = len(inherited)
+    summary["work_limit_hit"] = bool(summary.get("L6", {}).get("work_limit_hit", False))
     summary["outside_window_possible"] = int(sum(u["outside_window_possible"] for u in all_unlinked))
     _emit(links_df, all_unlinked, rec, std, ledger, queue)
     return {"links": links_df, "unlinked": pd.DataFrame(all_unlinked), "summary": summary}

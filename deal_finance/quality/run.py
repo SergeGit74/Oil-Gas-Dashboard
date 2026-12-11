@@ -20,6 +20,7 @@ from deal_finance.quality.deals import Profiles
 from deal_finance.quality.deals import resolve_deals
 from deal_finance.quality.ids import possible_duplicates, repair_ids
 from deal_finance.quality.ledger import Ledger
+from deal_finance.quality.lines import repair_deal_ids, repair_scale
 from deal_finance.quality.load import list_drops, load_raw, raw_checksum
 from deal_finance.quality.manifest import Manifest, rows_total
 from deal_finance.quality.names import match_names
@@ -41,7 +42,7 @@ def quality_config() -> dict:
 def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: str | None = None, cfg: dict | None = None,
                 use_sequence: bool = False, master: list | None = None, stages: tuple = ("names", "ids", "deals"),
                 mode: str = "full", day=None, state_path=None, window_days: int | None = None, write_state: bool = True,
-                fx_table=None, veto: str | None = "config") -> dict:
+                fx_table=None, veto: str | None = "config", until=None) -> dict:
     """Returns {'std', 'raw', 'ledger', 'queue', 'summary', 'manifest'}; writes files when out_dir is given.
 
     mode="full": every drop. mode="daily" with `day`: loads only the drops in [day - window_days, day]; the window rows are
@@ -61,6 +62,10 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
     and "strict" are the labelled ablations; None or "off" is off. "link_deals" in `stages`
     (after "links") derives bank and ERP deal ids from AUTO links, one hop, after all linking.
 
+    `until` (full mode only): load only the drops dated on or before that day, so the run is a full run on the data as the system
+    held it on `until`
+    (every row returned, no look-ahead). Used to rebuild the state table and to compare a daily run with a no-state run.
+
     use_sequence turns on the id-numbering feature (ablation only: the headline numbers are without it). `master` replaces the
     master name list (the missing-from-master tests). `stages` chooses which checkpoint 2 stages run after the field rules."""
     if mode not in ("full", "daily"):
@@ -77,6 +82,8 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
     if daily:
         window_days = int(window_days if window_days is not None else cfg["daily"]["history_window_days"])
         span = (day - dt.timedelta(days=window_days), day)
+    elif until is not None:
+        window_days, span = None, (dt.date.min, until)
     else:
         window_days, span = None, None
     manifest = Manifest(run_id, mode, **({"day": day.isoformat(), "window_days": window_days} if daily else {}))
@@ -127,12 +134,13 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
         with manifest.stage("s4_linkage", rows_total(std, True), ledger, queue) as st:
             link_out = run_linkage(std, cfg, ledger, queue, fx_ref, day if daily else None, span[0] if daily else None)
             st.rows_out = int(len(link_out["links"]))
-            keep = ("estimator", "em_ratio", "auto", "review", "unlinked", "pairs", "seconds", "cap_hits", "lag_band")
+            keep = ("estimator", "em_ratio", "auto", "review", "unlinked", "pairs", "seconds", "cap_hits",
+                    "work_limit_hit", "lag_band")
             st.extra["linkage"] = {
                 k: ({kk: vv for kk, vv in v.items() if kk in keep} if isinstance(v, dict) else v)
                 for k, v in link_out["summary"].items()
             }
-        counted = ("inherited_links", "outside_window_possible")
+        counted = ("inherited_links", "outside_window_possible", "work_limit_hit")
         stage_counts["links"] = {k: v for k, v in link_out["summary"].items() if k in counted}
     deal_links = None
     if "link_deals" in stages:
@@ -144,6 +152,19 @@ def run_quality(synth_root, out_dir=None, run_id: str = "q0001", ingested_at: st
             st.rows_out = rows_total(std, True)
             st.extra["deal_ids"] = deal_links["counts"]
         stage_counts["link_deals"] = deal_links["counts"]
+    lines_counts = None
+    if "lines" in stages:
+        if link_out is None:
+            raise ValueError("'lines' needs 'links' in `stages`")
+        with manifest.stage("s6_lines", rows_total(std, True), ledger, queue) as st:
+            established = Profiles(std, cfg, state, day if daily else None).established
+            lines_counts = {
+                "deal_id": repair_deal_ids(std, link_out["links"], cfg, ledger, queue, established),
+                "scale": repair_scale(std, link_out["links"], cfg, ledger, queue),
+            }
+            st.rows_out = rows_total(std, True)
+            st.extra["lines"] = lines_counts
+        stage_counts["lines"] = lines_counts
     if raw_hash != {t: int(pd.util.hash_pandas_object(df.astype(str), index=False).sum()) for t, df in raw.items()}:
         raise RawLayerChanged("a raw frame changed during the run")
     after = raw_checksum(synth_root, span)

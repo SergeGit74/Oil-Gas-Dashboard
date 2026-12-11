@@ -18,12 +18,41 @@ from deal_finance.evaluation import l2_eval
 from deal_finance.evaluation import link_eval as le
 from deal_finance.evaluation.link_report import HEADLINE_STAGES, build_world
 from deal_finance.linkage import l2
-from deal_finance.pnl import asof, recon, recon_gl
+from deal_finance.pnl import allocation, asof, recon, recon_gl
 from deal_finance.pnl import bridge as br
 from deal_finance.pnl.canonical import Canonical, load_clean
 from deal_finance.quality.manifest import Manifest
 from deal_finance.quality.run import run_quality
 from deal_finance.settings import load_yaml
+
+
+LINES_STAGES = (*HEADLINE_STAGES, "lines")
+
+
+def walk_flags(f: dict, queue: pd.DataFrame, deal_id: str, b: dict) -> list:
+    """The flags the CLEANED data itself carries about a walk (no truth): a quantity conflict in the bridge, no scenario deal, a
+    quarantined row on the deal, a pipeline flag or review-queue item on any of the deal's trade, invoice or ERP rows.
+    A failing walk with none of these is a SILENT failure."""
+    out = []
+    if not deal_id:
+        return ["scenario deal not found"]
+    if b.get("quantity_conflict"):
+        out.append("quantity conflict between sale and purchase lots")
+    q = f["quarantined"]
+    rows = {}
+    for k, df in (("trades", f["trades"]), ("invoices", f["invoices"]), ("erp", f["erp"])):
+        rows[k] = set(df[df["deal_id"] == deal_id]["source_id"])
+    if len(q) and any(sid in rows.get(t, set()) for t, sid in zip(q["table"], q["source_id"])):
+        out.append("a quarantined (implausible) value on the deal")
+    sids = set().union(*rows.values())
+    if len(queue) and queue["source_id"].isin(sids).any():
+        out.append(
+            "a review-queue item on the deal's rows: " + ", ".join(sorted(set(queue[queue["source_id"].isin(sids)]["kind"])))
+        )
+    t = f["trades"]
+    if "dq_flags" in t.columns and (t[t["deal_id"] == deal_id]["dq_flags"].astype(str) != "").any():
+        out.append("a pipeline flag on a trade row of the deal")
+    return out
 
 
 def gate_causes(b: dict) -> list:
@@ -44,10 +73,16 @@ def gate_causes(b: dict) -> list:
     return out
 
 
-def _bridge(can, f, day, fx, want, cfg):
+def _bridge(can, f, queue, day, fx, want, cfg):
     deals = br.scenario_deal(f["trades"])
     if not deals:
-        return {"deal_id": None, "gate_pass": False, "causes": ["scenario deal not found in the cleaned trades"]}
+        return {
+            "deal_id": None,
+            "gate_pass": False,
+            "causes": ["scenario deal not found in the cleaned trades"],
+            "flags": ["scenario deal not found"],
+            "silent_failure": False,
+        }
     r = br.bridge_for_deal(can, deals[0], day, fx)
     ok = {k: bool(abs(r["components"][k] - v) <= cfg["tolerance_per_component_usd_mt"]) for k, v in want.items()}
     b = {
@@ -64,7 +99,42 @@ def _bridge(can, f, day, fx, want, cfg):
         "gate_pass": bool(all(ok.values()) and abs(r["residual"]) <= cfg["residual_tolerance_usd_mt"]),
     }
     b["causes"] = [] if b["gate_pass"] else gate_causes(b)
+    b["flags"] = [] if b["gate_pass"] else walk_flags(f, queue, deals[0], b)
+    b["silent_failure"] = bool((not b["gate_pass"]) and not b["flags"])
     return b
+
+
+def allocation_shift(f: dict, cur: dict, day) -> dict:
+    """The net-zero reallocation pairs in the ERP as of `day` and what the as-of walk shows for them per lot under basis v1
+    (volume) and v2 (days in use, from the voyage's first to last terminal event via the L1 link; volume where a lot has no
+    days)."""
+    pairs = allocation.reallocation_pairs(cur["erp"])
+    tr = cur["trades"]
+    te = f["terminal"]
+    span = te[te["dq_use"] & (te["voyage_id"].astype(str) != "")].groupby("voyage_id")["event_time"].agg(["min", "max"])
+    voy = {}
+    l1 = f["links"][(f["links"]["link_type"] == "L1") & ~f["links"]["inherited"].astype(bool)] if len(f["links"]) else f["links"]
+    for a, b in zip(l1["left_record"], l1["right_record"]):
+        voy.setdefault(str(a).replace("TRD|", ""), str(b).replace("VOY|", ""))
+    lots_by_deal = {}
+    for deal in {x for p in pairs for x in (p["to_deal"], p["from_deal"])}:
+        sale = tr[(tr["trade_type"] == "Physical Sale") & (tr["deal_id"] == deal)]
+        rows = []
+        for key, q in zip(sale["trade_line_key"], sale["quantity_mt"]):
+            v = voy.get(str(key))
+            d = (
+                (span.at[v, "max"] - span.at[v, "min"]).total_seconds() / 86400
+                if v in span.index and pd.notna(span.at[v, "max"]) and pd.notna(span.at[v, "min"])
+                else None
+            )
+            rows.append({"lot": str(key), "quantity_mt": float(q), "days": d})
+        lots_by_deal[deal] = pd.DataFrame(rows, columns=["lot", "quantity_mt", "days"])
+    out = {"pairs": [{**p, "date": str(p["date"])} for p in pairs], "walk": {}}
+    for v in ("v1", "v2"):
+        w = allocation.reallocation_walk(pairs, lots_by_deal, v, day)
+        out["walk"][v] = json.loads(w.to_json(orient="records"))
+        out.setdefault("net", {})[v] = float(w["amount"].sum()) if len(w) else 0.0
+    return out
 
 
 def phase3_world(profile: str, seed: int, out: Path, keep: bool = False) -> dict:
@@ -72,7 +142,7 @@ def phase3_world(profile: str, seed: int, out: Path, keep: bool = False) -> dict
     work = out / f"p3_{profile}_{seed}"
     eng, d_base, d_last, gen, indep = build_world(profile, seed, work)
     clean = work / "clean"
-    q = run_quality(eng.root, clean, run_id="p3", stages=HEADLINE_STAGES, fx_table=indep)
+    q = run_quality(eng.root, clean, run_id="p3", stages=LINES_STAGES, fx_table=indep)
     mf = Manifest("p3_analysis", "full")
     with mf.stage("p3_load") as st:
         f = load_clean(clean)
@@ -81,6 +151,7 @@ def phase3_world(profile: str, seed: int, out: Path, keep: bool = False) -> dict
     fx = ma.fx_table(gen["valid_date"].min(), gen["valid_date"].max(), gen["valid_date"].min(), 7)
     truth = le.Truth(eng.root)
     feeds = pd.read_parquet(clean / "std_price_feeds.parquet")
+    queue = pd.read_parquet(clean / "review_queue.parquet")
     fxu = pd.read_parquet(clean / "dq_fx_unresolved.parquet") if (clean / "dq_fx_unresolved.parquet").exists() else None
     res = {
         "profile": profile,
@@ -101,7 +172,7 @@ def phase3_world(profile: str, seed: int, out: Path, keep: bool = False) -> dict
         "reallocation": planted["cost_reallocation"],
         "other": 0.0,
     }
-    res["l2a"], res["bridge"], res["recon"], res["recon_to_gl"], res["leakage"] = {}, {}, {}, {}, {}
+    res["l2a"], res["bridge"], res["recon"], res["recon_to_gl"], res["leakage"], res["allocation_shift"] = {}, {}, {}, {}, {}, {}
     for label, day in (("baseline_end", d_base), ("last_built_day", d_last)):
         cur = can.as_of(day)
         with mf.stage(f"p3_l2a_{label}", len(cur["trades"]) + len(cur["invoices"])) as st:
@@ -109,7 +180,7 @@ def phase3_world(profile: str, seed: int, out: Path, keep: bool = False) -> dict
             res["l2a"][label] = {"evidence": ev, "scores": l2_eval.score_l2a(truth, f, lk, cur["trades"], cur["invoices"], day)}
             st.rows_out = int(len(lk))
         with mf.stage(f"p3_bridge_{label}", len(cur["trades"])) as st:
-            res["bridge"][label] = _bridge(can, f, day, fx, want, cfg)
+            res["bridge"][label] = _bridge(can, f, queue, day, fx, want, cfg)
             st.rows_out = 1
         with mf.stage(f"p3_recon_layers_{label}", len(f["links"])) as st:
             own = (
@@ -132,7 +203,7 @@ def phase3_world(profile: str, seed: int, out: Path, keep: bool = False) -> dict
             }
             st.rows_out = int(len(layers))
         with mf.stage(f"p3_recon_to_gl_{label}", len(cur["erp"])) as st:
-            g = recon_gl.recon_to_gl(can, day, fx, fxu)
+            g = recon_gl.recon_to_gl(can, day, fx, fxu, quarantined=f["quarantined"])
             res["recon_to_gl"][label] = {
                 "operational_pnl": g["operational_pnl"],
                 "gl_pnl": g["gl_pnl"],
@@ -140,9 +211,15 @@ def phase3_world(profile: str, seed: int, out: Path, keep: bool = False) -> dict
                 "items_sum": g["items_sum"],
                 "items": json.loads(g["items"].to_json(orient="records")),
                 "fx_rows_listed": g["fx_rows_listed"],
+                "gross_difference": g["gross_difference"],
+                "unexplained_share": g["unexplained_share"],
+                "dashboard_allowed": g["dashboard_allowed"],
             }
             st.rows_out = int(len(g["items"]))
         res["leakage"][label] = asof.leakage_check(can, day)
+        with mf.stage(f"p3_allocation_shift_{label}", len(cur["erp"])) as st:
+            res["allocation_shift"][label] = allocation_shift(f, cur, day)
+            st.rows_out = len(res["allocation_shift"][label]["pairs"])
     with mf.stage("p3_asof_snapshot", len(f["trades"])) as st:
         cut = Canonical(asof.frames_through(f, d_base))
         snap = asof.write_snapshot(cut, d_base, fx, "v1", work / "snapshots")

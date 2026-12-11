@@ -130,6 +130,8 @@ linkage:
   lag_band_percentiles: [0.5, 99.5]    # the date-lag band: central 99% of lags among pairs that agree on amount and name
   subset_sum_cap: 20                   # meet-in-the-middle over at most this many open candidates; a longer list is truncated to the nearest
                                        # in time and COUNTED as a cap hit (per stage, in the run summary and the manifest)
+  work_limit_seconds: 600              # stage-level work limit of the L6 split search (Phase 3B step 6, log row 44): past it the search stops, the rest stays
+                                       # unlinked and the run says work_limit_hit (0 = off). The longest honest run measured is under 10 s; a hit is a symptom.
   subset_solutions_counted: 2          # stop after this many equal-sum subsets: two means "ambiguous"
   candidates: {open_only: true, amount_not_above_payment: true}   # not already linked, inside the lag band, amount <= the payment
   fx:
@@ -169,3 +171,21 @@ linkage:
     established_conflict: flag_never_change
     fx_rows: listed_as_unresolved      # ERP FX revaluation rows (no party) are never derived
 
+lines:                                   # Phase 3B step 1: line-level repair of trade rows. FROZEN before it was scored (log row 42); pinned by a test.
+  deal_id:
+    sources_needed: 2                    # independent views that must propose the same ESTABLISHED deal for a repair; fewer -> flag with the proposal
+    profile_min_other_lines: 1           # the deal profile view needs at least this many other lines of the same date, counterparty and commodity
+    quantity_tolerance_mt: 1.0           # freight invoice quantity must equal the freight trade quantity within this
+    revenue_tolerance_usd: 1.0           # ERP revenue amount must equal quantity x price within this
+    confidence_two: 0.95
+    confidence_three_or_more: 0.98
+    confidence_one: 0.5                  # a flag with a proposal
+  scale:
+    ratio_band: [0.2, 5.0]               # a value outside this multiple of its (trade type, commodity) median is a suspect; the proposal must fall inside it
+    tolerance_rel: 0.01                  # quantity sources must agree with the proposal within this
+    price_sibling_tolerance_rel: 0.10    # price: siblings and the contract rate within this
+    benchmark_band_rel: 0.5              # price: the proposal within this of the product's benchmark level (USD/MT feeds)
+    sources_needed: 2                    # independent sources that agree -> repair; one -> flag with the proposal; none -> flag
+    confidence_two: 0.95
+    confidence_one: 0.5
+    confidence_none: 0.3

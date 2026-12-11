@@ -34,3 +34,9 @@ canonical:
 entry_view:
   known_lines: [freight, storage, inspection, agency]   # taken from the earliest source that has the line, at its first recorded amount
   contingent_lines: [demurrage, claim, fx, reallocation] # zero at entry unless a posting existed when the deal was first recorded
+recon_to_gl:                                   # Phase 3B step 3. FROZEN before the trace was measured (log row 43); pinned by a test.
+  dashboard_max_unexplained_share: 0.10        # recon_to_gl stays OFF every dashboard output until the unexplained share of the GROSS difference (sum of absolute items) is at most this
+  offset_tolerance_rel: 0.01                   # two cost-line differences on different deals that are equal and opposite within this are an offsetting deal-id misassignment
+  revenue_match_tolerance_rel: 0.25            # a revenue posting within this of a sale lot's value is that lot's posting (a price change after posting), otherwise the lot is unposted
+  causes: [unbooked_purchase_cost, revenue_not_yet_posted, revenue_price_change_after_posting, invoice_not_yet_posted, gl_open_accrual, offsetting_deal_assignment,
+           value_damage_excluded, gl_postings_without_deal, fx_rows_deal_unresolved, translation_and_rounding, unexplained]
