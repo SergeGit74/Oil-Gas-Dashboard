@@ -40,3 +40,10 @@ recon_to_gl:                                   # Phase 3B step 3. FROZEN before 
   revenue_match_tolerance_rel: 0.25            # a revenue posting within this of a sale lot's value is that lot's posting (a price change after posting), otherwise the lot is unposted
   causes: [unbooked_purchase_cost, revenue_not_yet_posted, revenue_price_change_after_posting, invoice_not_yet_posted, gl_open_accrual, offsetting_deal_assignment,
            value_damage_excluded, gl_postings_without_deal, fx_rows_deal_unresolved, translation_and_rounding, unexplained]
+
+# PHASE 3C (FROZEN before scoring on the new seeds, log row 45): the silent-failure metric has two definitions, both reported.
+# BROAD (3B): a failing walk carries a flag if the bridge raised one OR any review-queue item or pipeline flag sits on any row of the deal.
+# NARROW: FLAGGED only if the bridge raised its own flag (quantity_conflict, a quarantined row on the walk, scenario deal not found) OR a ledger row with
+# action "flag" on one of the fields below sits on one of the walk's OWN input rows: the deal's trade, invoice and ERP rows recorded on or before the as-of day.
+silent_failure:
+  narrow_flag_fields: [deal_id, quantity_mt, price_usd_mt, quantity, amount, contract_rate, currency]

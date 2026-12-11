@@ -719,3 +719,15 @@ with a window covering the history. NOT PROVEN: equality on long worlds with a 4
 
 **Work limit.** The 2507 s run was one line: `right.iloc[j]["rec_key"]` in the L6 split search (2433 of 2439 s). Fixed with a key array (same links), linkage 2439 s -> 2.8 s on that world. A stage-level limit
 (`linkage.work_limit_seconds`, 600) stops the L6 split search, reports `work_limit_hit` in the summary and manifest, and never raises. Only this loop has a limit; other stages were 1-20 s.
+
+## Phase 3C: one bounded improvement round (data-quality work stops here)
+Rules, acceptance rules and the narrow silent-failure definition were frozen in config with a pin test and log row 45 BEFORE the new seeds 31, 32, 33 were scored (run once, no tuning). Seeds 21-23 are USED (scored in 3B).
+- **v2 line consistency (deal ids).** A trade row whose date, counterparty, commodity or quantity (25%) differs from its line's modal reference is foreign to the line and feeds no key-based view. On 31-33 (both profiles): false changes on
+  undamaged cells 16 of 159 (10.1%) -> 1 of 134 (0.7%); right repairs 138 -> 133 (0.96 of the 3B rule); wrong repairs on damaged cells 5 -> 0. Acceptance met, v2 is the default (row 46). On 11-14: false 15.2% -> 0%, right repairs 0.94 of 3B.
+- **q linked quantity as the second source (quantity slips).** One agreeing linked quantity (terminal, freight invoice, ERP-implied) within 0.1% repairs a quantity slip. On 31-33: right scale repairs 98 -> 137, wrong 0, false on clean cells 0. Acceptance met, default (row 46). On 20260101 realistic it adds nothing.
+- **Gate and walk accuracy (raw, 3B cleaned = v1, v2, q, v2q).** The gate pass rate does not improve: over all 32 walks (16 worlds x 2 as-of days) raw passes 9, v1 3, v2 3, q 3, v2q 3. The cleaned data pass LESS often than the data
+  with only the checkpoint 1 rules. Mean absolute component error (USD/t, mean over the six components, walks found): raw median 0.31, v1 0.36, v2 0.36; the mean is dominated by x1000 price slips on the stress profile (raw 2.9, v1 2.1, v2 2.0). The line-level repair
+  helps the data-quality scores (above) but not the TERM-0001 walk; the cause is not diagnosed here (data-quality work stops). Per-component ranges are in PHASE3C_RESULTS.txt.
+- **Silent failures, two definitions.** BROAD (any review-queue item or pipeline flag on any row of the deal): 0 silent among failing walks in every state. NARROW (the bridge's own flag, a quarantined value on the walk, or a ledger flag on a walk-relevant field of
+  the walk's OWN input rows recorded by the as-of day): 1 silent walk (raw state, seed 32 realistic, baseline end) of 23 failing raw walks; 0 of 29 failing walks in v1/v2/q/v2q. Small numbers; it says the cleaned data flag every failing walk, not that the flags locate the defect.
+- **recon_to_gl at runtime.** `dashboard_allowed` stays; `dashboard_text` says "not informative: unexplained share X% ..." above the 10% limit.

@@ -180,6 +180,16 @@ lines:                                   # Phase 3B step 1: line-level repair of
     confidence_two: 0.95
     confidence_three_or_more: 0.98
     confidence_one: 0.5                  # a flag with a proposal
+    # PHASE 3C ablation v2 (FROZEN before scoring on the new seeds 31-33, log row 45; pinned by a test). A trade row of a line whose trade date, counterparty,
+    # commodity or quantity differs from the line's reference (the modal value over the line's versions, ties to the earliest recorded) is FOREIGN to the line (a
+    # damaged id that collided with another line's key): it does not feed any key-based view (line versions, voyage link, deal profile), neither for other rows
+    # nor for itself. ACCEPTANCE RULE, evaluated on seeds 31, 32, 33 (both profiles pooled, run once): v2 becomes the default (enabled: true) only if the
+    # share of its deal-id changes that fall on undamaged cells is at most max_false_share_of_changes AND its right repairs on damaged cells are at least
+    # min_right_repairs_share_of_v1 of the 3B rule's. Otherwise it stays an ablation.
+    line_consistency:
+      enabled: true      # switched ON by the acceptance rule on seeds 31-33 (log row 46); false = the 3B rule
+      quantity_tolerance_rel: 0.25
+      acceptance: {max_false_share_of_changes: 0.05, min_right_repairs_share_of_v1: 0.90, seeds: [31, 32, 33]}
   scale:
     ratio_band: [0.2, 5.0]               # a value outside this multiple of its (trade type, commodity) median is a suspect; the proposal must fall inside it
     tolerance_rel: 0.01                  # quantity sources must agree with the proposal within this
@@ -189,3 +199,14 @@ lines:                                   # Phase 3B step 1: line-level repair of
     confidence_two: 0.95
     confidence_one: 0.5
     confidence_none: 0.3
+    # PHASE 3C ablation q (FROZEN before scoring on seeds 31-33, log row 45). A quantity slip with exactly one agreeing source is repaired (not flagged) when the
+    # exact x1000 (or /1000) corrected value also equals a LINKED record's quantity (terminal loading quantity via L1, a freight invoice quantity, the quantity
+    # implied by an ERP revenue posting) within tolerance_rel: that record and the exact factor count as the two sources. ACCEPTANCE RULE (seeds 31-33, both
+    # profiles pooled): kept as the default only if it adds NO wrong scale repair and NO scale repair on a clean cell, and adds at least min_added_right_repairs
+    # right repairs; otherwise dropped (stays off).
+    linked_quantity_second_source:
+      enabled: true      # switched ON by the acceptance rule on seeds 31-33 (log row 46); false = the 3B rule
+      tolerance_rel: 0.001
+      linked_sources: [terminal, invoice, erp]
+      confidence: 0.9
+      acceptance: {max_added_false_or_wrong_repairs: 0, min_added_right_repairs: 1, seeds: [31, 32, 33]}

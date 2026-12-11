@@ -121,3 +121,71 @@ def test_a_price_slip_is_repaired_with_the_siblings_and_the_benchmark_level():
     out, led, _ = run(repair_scale, std, links())
     assert out == {"repaired": 1} and std["ctrm_etrm_trades"].set_index("trade_line_key").at["P", "price_usd_mt"] == pytest.approx(575.0)
     assert set(__import__("json").loads(led.rows[0]["evidence"])["agree"]) == {"siblings", "benchmark"}
+
+
+# ---- Phase 3C ablations (config lines.deal_id.line_consistency, lines.scale.linked_quantity_second_source) -----------------------------------
+
+def _cfg_with(path, **kw):
+    import copy
+    c = copy.deepcopy(CFG)
+    node = c["lines"]
+    for p in path[:-1]:
+        node = node[p]
+    node[path[-1]].update(kw)
+    return c
+
+
+def _run_cfg(cfg, fn, std, lk, *extra):
+    led, q = Ledger("t"), ReviewQueue("t")
+    return fn(std, lk, cfg, led, q, *extra), led, q
+
+
+def _collision_world():
+    """Line K has two true versions (DL-1); a damaged id made a row of ANOTHER trade (other date and counterparty, true deal DL-7) carry K's key."""
+    lots = [trade("K", "DL-1"), trade("K", "DL-1", sid="d/K2"), trade("L1", "DL-1"), trade("L2", "DL-1")]
+    lots.append(trade("K", "DL-7", cp="Other", date="2026-09-05", sid="d/F"))
+    return world(lots), links()
+
+
+def test_the_3b_rule_falsely_repairs_a_row_of_another_trade_that_collided_with_a_line_key_and_v2_does_not():
+    std, lk = _collision_world()
+    v1 = _cfg_with(("deal_id", "line_consistency"), enabled=False)
+    out, led, _ = _run_cfg(v1, repair_deal_ids, std, lk, {"DL-1", "DL-7"})
+    assert out == {"repaired": 1} and led.rows[0]["source_id"] == "d/F"                                  # the 3B rule: versions and profile both say DL-1
+    std2, lk2 = _collision_world()
+    v2 = _cfg_with(("deal_id", "line_consistency"), enabled=True)
+    out2, led2, _ = _run_cfg(v2, repair_deal_ids, std2, lk2, {"DL-1", "DL-7"})
+    assert out2 == {} and not led2.rows
+    assert std2["ctrm_etrm_trades"].set_index("source_id").at["d/F", "deal_id"] == "DL-7"
+
+
+def test_v2_leaves_a_clean_world_and_a_genuine_repair_unchanged():
+    std, lk = deal_world()
+    v2 = _cfg_with(("deal_id", "line_consistency"), enabled=True)
+    out, led, _ = _run_cfg(v2, repair_deal_ids, std, lk, {"DL-1", "DL-9"})
+    assert out == {"repaired": 1} and led.rows[0]["after"] == "DL-1"
+
+
+def _one_source_world():
+    lots = [trade("S", "DL-1", qty=30_000_000.0)] + [trade(f"O{i}", f"DL-{i + 5}", qty=30000.0 + i) for i in range(4)]
+    return world(lots, [voyage_events("V1", "DL-1")]), links(("S", "V1"))
+
+
+def test_the_linked_quantity_ablation_repairs_a_one_source_quantity_slip_only_when_switched_on():
+    std, lk = _one_source_world()
+    off = _cfg_with(("scale", "linked_quantity_second_source"), enabled=False)
+    out, _, _ = _run_cfg(off, repair_scale, std, lk)
+    assert out == {"flagged_one_source": 1}
+    std2, lk2 = _one_source_world()
+    on = _cfg_with(("scale", "linked_quantity_second_source"), enabled=True)
+    out2, led, _ = _run_cfg(on, repair_scale, std2, lk2)
+    assert out2 == {"repaired_linked_quantity": 1} and std2["ctrm_etrm_trades"].set_index("trade_line_key").at["S", "quantity_mt"] == 30000.0
+    assert led.rows[0]["confidence"] == 0.9 and "linked_quantity_second_source" in led.rows[0]["evidence"]
+
+
+def test_the_linked_quantity_ablation_does_not_touch_a_slip_whose_linked_quantity_is_not_the_exact_corrected_value():
+    std, lk = _one_source_world()
+    std["terminal_events"]["quantity_mt"] = 30100.0                                                     # 0.33% off: agrees within the 1% scale tolerance, not within 0.1%
+    on = _cfg_with(("scale", "linked_quantity_second_source"), enabled=True)
+    out, _, _ = _run_cfg(on, repair_scale, std, lk)
+    assert out == {"flagged_one_source": 1}

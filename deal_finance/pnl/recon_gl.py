@@ -226,6 +226,13 @@ def recon_to_gl(
     gross = float(table["amount_usd"].abs().sum())
     unexplained = abs(float(table.loc[table["item"] == "unexplained", "amount_usd"].iloc[0]))
     share = None if gross == 0 else unexplained / gross
+    allowed = bool(share is not None and share <= float(cfg["dashboard_max_unexplained_share"]))
+    shown = (
+        "reconciliation to the GL: unexplained share %.1f%% of the gross difference" % (100 * share)
+        if allowed
+        else "not informative: unexplained share %s of the gross difference is above the %.0f%% limit"
+        % ("n/a" if share is None else "%.1f%%" % (100 * share), 100 * float(cfg["dashboard_max_unexplained_share"]))
+    )
     return {
         "as_of": str(T),
         "operational_pnl": ops_margin,
@@ -236,7 +243,8 @@ def recon_to_gl(
         "gross_difference": gross,
         "unexplained_share": share,
         "dashboard_threshold": float(cfg["dashboard_max_unexplained_share"]),
-        "dashboard_allowed": bool(share is not None and share <= float(cfg["dashboard_max_unexplained_share"])),
+        "dashboard_allowed": allowed,
+        "dashboard_text": shown,
         "fx_rows_listed": 0 if fx_unresolved is None else int(len(fx_unresolved)),
         "allocation_basis": basis,
     }

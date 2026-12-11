@@ -187,6 +187,8 @@ def test_an_invoice_whose_cost_the_gl_holds_on_another_deal_is_an_offsetting_ass
         FX,
     )
     assert big["unexplained_share"] > big["dashboard_threshold"] and big["dashboard_allowed"] is False
+    assert big["dashboard_text"].startswith("not informative: unexplained share") and "%" in big["dashboard_text"]
+    assert out["dashboard_text"].startswith("reconciliation to the GL: unexplained share")
 
 
 def test_the_trade_price_layer_matches_a_window_that_the_feeds_cover_and_leaves_open_windows_pending():

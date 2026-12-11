@@ -39,3 +39,16 @@ def test_the_recon_to_gl_trace_settings_are_frozen():
     r = load_yaml("pnl.yaml")["recon_to_gl"]
     assert r["dashboard_max_unexplained_share"] == 0.10 and r["offset_tolerance_rel"] == 0.01 and r["revenue_match_tolerance_rel"] == 0.25
     assert r["causes"][-1] == "unexplained" and "unbooked_purchase_cost" in r["causes"] and len(r["causes"]) == 11
+
+
+def test_the_phase_3c_ablations_and_the_narrow_silent_failure_definition_are_frozen():
+    """Log row 45: frozen before the new seeds 31-33 were scored. Both ablations were OFF until log row 46 switched them on after the acceptance rules were met."""
+    ln = load_yaml("quality.yaml")["lines"]
+    v2 = ln["deal_id"]["line_consistency"]
+    assert v2["enabled"] is True and v2["quantity_tolerance_rel"] == 0.25      # default since log row 46 (acceptance met on 31-33)
+    assert v2["acceptance"] == {"max_false_share_of_changes": 0.05, "min_right_repairs_share_of_v1": 0.90, "seeds": [31, 32, 33]}
+    q = ln["scale"]["linked_quantity_second_source"]
+    assert q["enabled"] is True and q["tolerance_rel"] == 0.001 and q["linked_sources"] == ["terminal", "invoice", "erp"] and q["confidence"] == 0.9
+    assert q["acceptance"] == {"max_added_false_or_wrong_repairs": 0, "min_added_right_repairs": 1, "seeds": [31, 32, 33]}
+    assert load_yaml("pnl.yaml")["silent_failure"]["narrow_flag_fields"] == [
+        "deal_id", "quantity_mt", "price_usd_mt", "quantity", "amount", "contract_rate", "currency"]

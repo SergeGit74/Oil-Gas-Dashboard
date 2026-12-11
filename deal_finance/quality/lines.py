@@ -56,6 +56,32 @@ def _voyage_of(links: pd.DataFrame) -> dict:
     return out
 
 
+def _foreign_rows(use: pd.DataFrame, by_line: dict, tol_rel: float) -> set:
+    """Ablation v2 (config lines.deal_id.line_consistency): rows whose trade date, counterparty, commodity or quantity differs
+    from their line's reference (the modal value over the line's versions, ties to the earliest recorded) are foreign to it."""
+    out = set()
+    order = "recorded_at" if "recorded_at" in use.columns else None
+    for ix in by_line.values():
+        if len(ix) < 2:
+            continue
+        g = use.loc[ix]
+        if order:
+            g = g.sort_values(order, kind="stable")
+        ref = {}
+        for col in ("trade_date", "counterparty", "commodity", "quantity_mt"):
+            vals = list(g[col])
+            best = max(Counter(vals).values())
+            ref[col] = next(v for v in vals if Counter(vals)[v] == best)          # first (earliest) among the most common
+        for j in g.index:
+            r = g.loc[j]
+            qref = float(ref["quantity_mt"])
+            q_off = qref > 0 and abs(float(r["quantity_mt"]) - qref) > tol_rel * qref
+            other = any(r[c] != ref[c] for c in ("trade_date", "counterparty", "commodity"))
+            if other or q_off:
+                out.add(j)
+    return out
+
+
 def repair_deal_ids(std: dict, links: pd.DataFrame, cfg: dict, ledger, queue, established: set) -> dict:
     lc = cfg["lines"]["deal_id"]
     need = int(lc["sources_needed"])
@@ -67,6 +93,10 @@ def repair_deal_ids(std: dict, links: pd.DataFrame, cfg: dict, ledger, queue, es
     voy_deal = {v: _modal(g["deal_id"]) for v, g in teu.groupby("voyage_id")}
     use = t[t["dq_use"]]
     by_line = {k: list(g.index) for k, g in use.groupby("trade_line_key")}
+    lcv = lc.get("line_consistency", {}) or {}
+    foreign = _foreign_rows(use, by_line, float(lcv["quantity_tolerance_rel"])) if lcv.get("enabled") else set()
+    if foreign:
+        by_line = {k: [j for j in ix if j not in foreign] or ix for k, ix in by_line.items()}
     line_deal = {k: _modal(use.loc[ix, "deal_id"]) for k, ix in by_line.items()}
     prof: dict = {}
     prof_of: dict = {}
@@ -82,17 +112,18 @@ def repair_deal_ids(std: dict, links: pd.DataFrame, cfg: dict, ledger, queue, es
         r = t.loc[idx]
         cur, key = str(r["deal_id"]), r["trade_line_key"]
         views = {}
-        v = [voy_deal.get(x) for x in voy_of.get(key, [])]
-        d = _modal([x for x in v if x])
-        if d:
-            views["voyage"] = d
-        d = _modal([t.at[j, "deal_id"] for j in by_line[key] if j != idx])
-        if d:
-            views["versions"] = d
-        sib = [k for k in prof[prof_of[key]] if k != key]
-        d = _modal([line_deal.get(k) for k in sib])
-        if d and len(sib) >= int(lc["profile_min_other_lines"]):
-            views["profile"] = d
+        if idx not in foreign:                                    # a foreign row does not feed (or use) the key-based views
+            v = [voy_deal.get(x) for x in voy_of.get(key, [])]
+            d = _modal([x for x in v if x])
+            if d:
+                views["voyage"] = d
+            d = _modal([t.at[j, "deal_id"] for j in by_line[key] if j != idx])
+            if d:
+                views["versions"] = d
+            sib = [k for k in prof[prof_of[key]] if k != key]
+            d = _modal([line_deal.get(k) for k in sib])
+            if d and len(sib) >= int(lc["profile_min_other_lines"]):
+                views["profile"] = d
         if r["trade_type"] == "Freight":
             m = fr_inv[(fr_inv["quantity"] - r["quantity_mt"]).abs() <= float(lc["quantity_tolerance_mt"])]
             ds = set(m["deal_id"])
@@ -217,7 +248,18 @@ def repair_scale(std: dict, links: pd.DataFrame, cfg: dict, ledger, queue) -> di
                     if len(m):
                         agree["erp"] = float(m["amount"].iloc[0] / r["quantity_mt"])
             ev = {"direction": "high" if ratio >= hi else "low", "typical": ref, "agree": agree, "proposed": proposed}
-            if len(agree) >= int(lc["sources_needed"]):
+            q2 = lc.get("linked_quantity_second_source", {}) or {}
+            if (
+                q2.get("enabled")
+                and field == "quantity_mt"
+                and len(agree) == 1
+                and next(iter(agree)) in q2["linked_sources"]
+                and abs(next(iter(agree.values())) - proposed) <= float(q2["tolerance_rel"]) * proposed
+            ):
+                ev["ablation"] = "linked_quantity_second_source"
+                _set(std, ledger, queue, TABLE, idx, field, proposed, "repair", "lines.scale", float(q2["confidence"]), ev)
+                counts["repaired_linked_quantity"] += 1
+            elif len(agree) >= int(lc["sources_needed"]):
                 _set(std, ledger, queue, TABLE, idx, field, proposed, "repair", "lines.scale", float(lc["confidence_two"]), ev)
                 counts["repaired"] += 1
             elif agree:
