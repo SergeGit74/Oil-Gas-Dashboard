@@ -73,8 +73,8 @@ def gate_causes(b: dict) -> list:
     return out
 
 
-def _bridge(can, f, queue, day, fx, want, cfg):
-    deals = br.scenario_deal(f["trades"])
+def _bridge(can, f, queue, day, fx, want, cfg, deal_id=None):
+    deals = [deal_id] if deal_id else br.scenario_deal(f["trades"])
     if not deals:
         return {
             "deal_id": None,

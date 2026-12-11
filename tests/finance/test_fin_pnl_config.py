@@ -52,3 +52,14 @@ def test_the_phase_3c_ablations_and_the_narrow_silent_failure_definition_are_fro
     assert q["acceptance"] == {"max_added_false_or_wrong_repairs": 0, "min_added_right_repairs": 1, "seeds": [31, 32, 33]}
     assert load_yaml("pnl.yaml")["silent_failure"]["narrow_flag_fields"] == [
         "deal_id", "quantity_mt", "price_usd_mt", "quantity", "amount", "contract_rate", "currency"]
+
+
+def test_the_phase_3d_deal_level_scoring_is_frozen():
+    """Log row 47: frozen before any deal-level error was computed."""
+    p = load_yaml("pnl.yaml")
+    d = p["phase3d"]["deal_level"]
+    assert d["margin_per_tonne_tolerance_source"] == "bridge.residual_tolerance_usd_mt" and p["bridge"]["residual_tolerance_usd_mt"] == 0.25
+    assert d["pnl_measure"] == "gross_margin_usd" and d["margin_measure"] == "margin_per_tonne"
+    assert d["universe"] == "clean_world_deals_with_sale_quantity" and d["lost_deal_error"] == "absolute_clean_value"
+    assert p["phase3d"]["clean_control_seeds"] == [11, 12, 13, 14, 20260101, 31, 32, 33]
+    assert p["phase3d"]["fresh_seeds_if_a_definition_changes"] == [41, 42, 43]

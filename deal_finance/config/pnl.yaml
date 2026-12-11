@@ -47,3 +47,17 @@ recon_to_gl:                                   # Phase 3B step 3. FROZEN before 
 # action "flag" on one of the fields below sits on one of the walk's OWN input rows: the deal's trade, invoice and ERP rows recorded on or before the as-of day.
 silent_failure:
   narrow_flag_fields: [deal_id, quantity_mt, price_usd_mt, quantity, amount, contract_rate, currency]
+
+# PHASE 3D (FROZEN before the deal-level errors were scored, log row 47): evaluation-side comparison of every deal's P&L and margin on a data state
+# against the same code on the CLEAN world (the generator's rows). The bridge tolerance is the unit of "good enough": a deal is within tolerance when
+# its margin per tonne is within the walk's own closing tolerance (bridge.residual_tolerance_usd_mt). Lost deals (in the clean world, absent in the state)
+# count as NOT within tolerance; spurious deals (in the state, absent in the clean world) are counted and reported separately.
+phase3d:
+  deal_level:
+    margin_per_tonne_tolerance_source: bridge.residual_tolerance_usd_mt     # 0.25 USD/t, read from the bridge block, not repeated here
+    pnl_measure: gross_margin_usd                                           # deal_summary gross_margin
+    margin_measure: margin_per_tonne                                        # deal_summary margin_per_tonne
+    universe: clean_world_deals_with_sale_quantity
+    lost_deal_error: absolute_clean_value                                   # a lost deal's error is its whole clean value
+  clean_control_seeds: [11, 12, 13, 14, 20260101, 31, 32, 33]
+  fresh_seeds_if_a_definition_changes: [41, 42, 43]                         # scored once, only if the control exposes a proven bridge bug
