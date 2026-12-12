@@ -222,7 +222,7 @@ lines:                                   # Phase 3B step 1: line-level repair of
   # most max_false_merge_share_of_changes, (2) the share of the orphans that have a true line in the data (another row of their true line) that are re-linked
   # right is at least min_right_share_of_orphans_with_a_line, and (3) it does not increase the number of lost deals (deal-level, last built day).
   relink:
-    enabled: false     # switched on only if the acceptance rules are met on 41-43 (log row 50)
+    enabled: true      # switched ON by the acceptance rule on seeds 41-43 (log row 50); false = the 3C rule
     quantity_tolerance_mt: 0.5
     counterparty_similarity_min: 0.85
     price_tolerance_rel: 0.001
