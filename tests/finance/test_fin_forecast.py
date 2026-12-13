@@ -100,7 +100,7 @@ def test_the_phase_4_rules_are_frozen():
     c = load_yaml("forecasting.yaml")
     assert c["horizon_days"] == 7 and c["min_seasonal_cycles"] == 3 and c["first_origin_index"] == 20 and c["skip_drop_kinds"] == ["history"]
     assert c["world"]["baseline_days"] == 77 and c["world"]["daily_rows"] == 300
-    assert c["series"] == ["inv_count", "inv_amount", "bank_count", "bank_net_usd", "erp_count", "erp_amount_usd"]
+    assert c["series"] == ["inv_count", "inv_amount", "bank_count", "bank_in_usd", "bank_out_usd", "bank_net_usd", "erp_count", "erp_amount_usd"]
     assert c["interval"] == {"quantiles": [0.1, 0.9], "min_realised_errors": 10}
     assert c["selection"]["tolerance"] == 0.05 and c["selection"]["simplicity_order"][0] == "seasonal_naive" and c["selection"]["simplicity_order"][-2:] == ["holt_winters", "ridge"]
     a = c["acceptance"]
@@ -127,3 +127,27 @@ def test_the_paid_series_counts_the_first_paid_version_and_cash_timing_uses_vend
     assert abs(out["pred"].sum() - 500.0) < 1e-9 and abs(out["pred"][1] - 500.0) < 1e-9          # open since 09-05, age 1 day, vendor pays after 3 days: day 09-08 (step 2)
     assert out["explain"]["top_invoices"][0]["invoice_no"] == "O1"
     assert tracking.tracking_uri(tmp_path).startswith("file:")
+
+
+def test_the_phase_4b_additions_are_frozen():
+    """Log row 53: frozen before any fresh-seed world was generated."""
+    c = load_yaml("forecasting.yaml")
+    assert c["series_classes"] == {"counts": ["inv_count", "bank_count", "erp_count", "inv_paid_count"], "amounts": ["inv_amount", "erp_amount_usd", "inv_paid_amount"],
+                                   "bank": ["bank_in_usd", "bank_out_usd", "bank_net_usd"]}
+    assert c["ablation"]["compare"] == ["ridge", "ridge_ctx"] and c["ablation"]["context"] == ["benchmark_price_change_1d", "benchmark_price_change_7d"]
+    assert "1.5 times" in c["robust_baseline_attribution"] and c["fresh_profile_scored"] == "realistic_rates"
+
+
+def test_the_context_ridge_uses_only_context_up_to_the_origin_and_needs_it():
+    from deal_finance.forecasting.series import build_context
+    y = weekly(60, noise=2.0)
+    assert M.ridge_ctx(y, 7) is None
+    ctx = pd.DataFrame({"price_ret_1": np.linspace(0, 0.1, 60), "price_ret_7": np.linspace(0, 0.2, 60)}, index=y.index)
+    a = M.ridge_ctx(y.iloc[:50], 7, ctx=ctx.iloc[:50])
+    ctx2 = ctx.copy()
+    ctx2.iloc[50:] = 9.0
+    b = M.ridge_ctx(y.iloc[:50], 7, ctx=ctx2.iloc[:50])
+    np.testing.assert_allclose(a["pred"], b["pred"])
+    pf = pd.DataFrame({"dq_use": True, "curve_month": "M+0", "unit": "USD/MT", "price_usd_bbl_or_mt": [100.0, 110.0], "recorded_at": [pd.Timestamp("2026-09-01").date(), pd.Timestamp("2026-09-03").date()]})
+    c = build_context({"price_feeds": pf}, pd.date_range("2026-09-01", periods=4, freq="D"))
+    assert abs(c.loc["2026-09-03", "price_ret_1"] - 0.1) < 1e-9 and c.loc["2026-09-01", "price_ret_1"] == 0.0 and c.loc["2026-09-04", "price_ret_1"] == 0.0

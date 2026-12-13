@@ -24,7 +24,7 @@ def seasonal_index(y: pd.Series) -> np.ndarray:
     return (by / by.mean()).to_numpy()
 
 
-def run(series: pd.Series, cfg: dict, models: dict | None = None, name: str = "series") -> tuple[pd.DataFrame, list]:
+def run(series: pd.Series, cfg: dict, models: dict | None = None, name: str = "series", ctx: pd.DataFrame | None = None) -> tuple[pd.DataFrame, list]:
     """Returns (forecast rows, skips). One row per (model, origin, step): origin_date, target_date, step, actual, pred, lo, hi, interval_basis. Skips: (model, origin,
     reason) where a model did not run (the gate, or too little data)."""
     H, min_cycles = int(cfg["horizon_days"]), int(cfg["min_seasonal_cycles"])
@@ -49,7 +49,7 @@ def run(series: pd.Series, cfg: dict, models: dict | None = None, name: str = "s
         scale = mase_scale(hist.to_numpy())
         sigma = 1.25 * scale if scale == scale else float(hist.std())
         for mname, fn in models.items():
-            out = fn(hist, H, min_cycles=min_cycles)
+            out = fn(hist, H, min_cycles=min_cycles, ctx=None if ctx is None else ctx.iloc[: t + 1])
             if out is None:
                 skips.append((mname, str(hist.index[-1].date()), f"not run: {len(hist)} days of history, seasonal gate needs {min_cycles * 7}" if mname in M.GATED else "not run: too little history"))
                 continue

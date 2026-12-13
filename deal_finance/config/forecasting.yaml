@@ -11,7 +11,9 @@ series:                         # scored series (all FIRST RELEASE by recorded_a
   - inv_count
   - inv_amount
   - bank_count
-  - bank_net_usd
+  - bank_in_usd          # Q5 (log row 53): bank receipts and bank payments are scored as two separate series
+  - bank_out_usd
+  - bank_net_usd         # still built and REPORTED (a poor target: net of two large flows); it is in the bank class
   - erp_count
   - erp_amount_usd
 interval:
@@ -48,3 +50,17 @@ acceptance:
 fresh_seeds: [51, 52, 53]
 dev_worlds: [{profile: realistic_rates, seed: 11}, {profile: realistic_rates, seed: 20260101}, {profile: sample_rates, seed: 11}, {profile: sample_rates, seed: 20260101}]
 item_4a: {fresh_seeds: [61, 62, 63]}
+# PHASE 4B additions, FROZEN (log row 53) before any fresh-seed world was generated:
+series_classes:                  # R6 is stated per class
+  counts: [inv_count, bank_count, erp_count, inv_paid_count]
+  amounts: [inv_amount, erp_amount_usd, inv_paid_amount]
+  bank: [bank_in_usd, bank_out_usd, bank_net_usd]
+r6_per_class: "improvement of a series = 1 - WAPE(selected) / WAPE(seasonal naive) on the 7-day sum; a class passes when the mean improvement over its series and the fresh realistic worlds is at least acceptance.R6_value_claim.min_improvement"
+robust_baseline_attribution: "where the selected model is mean28 or median28, it is attributed to DATA DAMAGE (not seasonality) when the same series on the clean world selects a seasonal-structure model (seasonal_naive, holt_winters, ridge) or when the cleaned best 7-day WAPE is more than 1.5 times the clean-world best; otherwise to the series having little seasonality"
+ablation:
+  context: [benchmark_price_change_1d, benchmark_price_change_7d]   # median USD/MT M+0 benchmark in the world's own price_feeds, recorded on or before the origin
+  compare: [ridge, ridge_ctx]
+  rule: "ridge_ctx is adopted for a series only if its pooled 7-day-sum WAPE on the fresh realistic worlds is at least selection.tolerance (relative) below ridge's; the result is reported either way"
+look_ahead_sensitivity: "daily mode (42-day window, no state table) at weekly origins on dev 11 only: day-d rows cleaned by the daily run against the same rows of the one full run; the gap in the first-release values of that day is reported, nothing is re-scored"
+fresh_profile_scored: realistic_rates     # stress is reported if time and memory allow, not a rule; one world at a time
+

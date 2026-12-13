@@ -83,33 +83,37 @@ def holt_winters(history: pd.Series, h: int, min_cycles: int = 3, **_) -> dict |
     return out
 
 
-def ridge_features(y: np.ndarray, dates: pd.DatetimeIndex, s: int, k: int) -> list:
+def ridge_features(y: np.ndarray, dates: pd.DatetimeIndex, s: int, k: int, ctx: np.ndarray | None = None) -> list:
     """Features for predicting day s+k from the history up to day s (index s of y). Only y[:s+1] is used."""
     tgt_wd = (dates[s] + pd.Timedelta(days=k)).dayofweek
     wd = [1.0 if tgt_wd == d else 0.0 for d in range(1, 7)]                      # Monday is the reference weekday
     slag = y[s + k - SEASON * int(np.ceil(k / SEASON))]
-    return wd + [float(slag), float(y[s - 6 : s + 1].mean()), float(y[s - 13 : s + 1].mean()), float(y[s]), float(k)]
+    out = wd + [float(slag), float(y[s - 6 : s + 1].mean()), float(y[s - 13 : s + 1].mean()), float(y[s]), float(k)]
+    return out + ([float(ctx[s, 0]), float(ctx[s, 1])] if ctx is not None else [])
 
 
 RIDGE_NAMES = [f"weekday_{n}" for n in ("Tue", "Wed", "Thu", "Fri", "Sat", "Sun")] + ["same_weekday_last_week", "mean_last_7_days", "mean_last_14_days", "last_day", "steps_ahead"]
 RIDGE_ALPHAS = (0.1, 1.0, 10.0, 100.0)
 
 
-def ridge(history: pd.Series, h: int, **_) -> dict | None:
+def ridge(history: pd.Series, h: int, ctx=None, use_ctx: bool = False, **_) -> dict | None:
     """Ridge on weekday dummies, the same weekday last week, 7- and 14-day means, the last day and the step. One pooled model over steps 1..7 trained on origins
     s <= t-k whose target s+k is already known at t; alpha by a time-ordered split (the last 20% of training pairs), never by the test period.
     Needs 14 days of history to build its first feature row (None below)."""
     from sklearn.linear_model import Ridge
     from sklearn.preprocessing import StandardScaler
 
+    if use_ctx and ctx is None:
+        return None
     y = history.to_numpy(dtype=float)
     dates = history.index
     t = len(y) - 1
+    cx = ctx.to_numpy(dtype=float)[: len(y)] if use_ctx else None
     rows, ys, orig = [], [], []
     for s in range(13, t):
         for k in range(1, h + 1):
             if s + k <= t and s + k - SEASON * int(np.ceil(k / SEASON)) >= 0:
-                rows.append(ridge_features(y, dates, s, k))
+                rows.append(ridge_features(y, dates, s, k, cx))
                 ys.append(y[s + k])
                 orig.append(s)
     if len(rows) < 20:
@@ -122,16 +126,25 @@ def ridge(history: pd.Series, h: int, **_) -> dict | None:
     cut = int(len(Xs) * 0.8)
     best = min(RIDGE_ALPHAS, key=lambda a: float(np.mean((Ridge(alpha=a).fit(Xs[:cut], ysc[:cut]).predict(Xs[cut:]) - ysc[cut:]) ** 2)))
     model = Ridge(alpha=best).fit(Xs, ysc)
-    Xf = np.asarray([ridge_features(y, dates, t, k) for k in range(1, h + 1)])
+    Xf = np.asarray([ridge_features(y, dates, t, k, cx) for k in range(1, h + 1)])
     Xfs = sc.transform(Xf)
     pred = model.predict(Xfs) * sd + mu
     contrib = Xfs * model.coef_[None, :] * sd                                     # contribution of each feature to the forecast, in the series' own units
-    drivers = []
+    drivers = float(model.intercept_ * sd + mu)
+    names = RIDGE_NAMES + (["benchmark_price_change_1d", "benchmark_price_change_7d"] if use_ctx else [])
+    return _rec(history, h, pred, "ridge_ctx" if use_ctx else "ridge", f"regularised regression on weekday and recent levels{' plus benchmark price changes' if use_ctx else ''} (alpha {best})", drivers_named(drivers, names, contrib, history, h))
+
+
+def drivers_named(base: float, names: list, contrib: np.ndarray, history: pd.Series, h: int) -> list:
+    out = []
     for k in range(h):
         order = np.argsort(-np.abs(contrib[k]))[:3]
-        drivers.append({"day": str(_targets(history, h)[k].date()), "base": float(model.intercept_ * sd + mu),
-                        "top": [{"feature": RIDGE_NAMES[i], "contribution": float(contrib[k][i])} for i in order]})
-    return _rec(history, h, pred, "ridge", f"regularised regression on weekday and recent levels (alpha {best})", drivers)
+        out.append({"day": str(_targets(history, h)[k].date()), "base": base, "top": [{"feature": names[i], "contribution": float(contrib[k][i])} for i in order]})
+    return out
+
+
+def ridge_ctx(history: pd.Series, h: int, ctx=None, **kw) -> dict | None:
+    return ridge(history, h, ctx=ctx, use_ctx=True, **kw)
 
 
 BASELINES = {"naive": naive, "seasonal_naive": seasonal_naive, "mean28": mean28, "median28": median28, "drift": drift}

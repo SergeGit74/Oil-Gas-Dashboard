@@ -14,7 +14,8 @@ import numpy as np
 import pandas as pd
 
 from deal_finance.forecasting import backtest, cash_timing, tracking
-from deal_finance.forecasting.series import cut_asof, load_series
+from deal_finance.forecasting import models as M
+from deal_finance.forecasting.series import build_context, cut_asof, load_series
 from deal_finance.pnl.canonical import load_clean
 from deal_finance.settings import load_yaml
 
@@ -65,6 +66,9 @@ def run_world(world: Path, out: Path, mlruns: Path | None = None) -> dict:
     tag = f"{info['profile']}_{info['seed']}"
     all_fc = []
     names = list(cfg["series"]) + ["inv_paid_amount", "inv_paid_count"]
+    pf = pd.read_parquet(world / "state" / "std_price_feeds.parquet")
+    ctx = build_context({"price_feeds": pf}, cleaned.index)
+    res["ablation"] = {}
     for name in names:
         per = {}
         for label, ser in (("cleaned", cleaned[name]), ("clean_world", clean[name])):
@@ -78,6 +82,8 @@ def run_world(world: Path, out: Path, mlruns: Path | None = None) -> dict:
                 fc["state"] = label
                 all_fc.append(fc)
         res["series"][name] = per
+        fa, _ = backtest.run(cleaned[name], cfg, models={"ridge": M.ridge, "ridge_ctx": M.ridge_ctx}, name=name, ctx=ctx)
+        res["ablation"][name] = {r["model"]: r["sum7_wape"] for r in backtest.leaderboard(fa, cfg).to_dict("records")}
     fcs = pd.concat(all_fc, ignore_index=True)
     sel_rows = []
     for name in names:

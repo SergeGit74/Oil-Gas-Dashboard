@@ -80,3 +80,16 @@ def cut_asof(frames: dict, t) -> dict:
         d = frames[k]
         out[k] = d[d["recorded_at"] <= t]
     return out
+
+
+def build_context(frames: dict, index: pd.DatetimeIndex) -> pd.DataFrame:
+    """Market context for the ablation, as known on each day: the median of the USD/MT M+0 benchmark prices recorded on that day (carried forward on days without a quote), and its
+    1-day and 7-day relative change. Only price rows recorded on or before a day enter that day's value. The synthetic world's own market layer, not the dashboard store."""
+    pf = frames["price_feeds"] if "price_feeds" in frames else None
+    if pf is None or not len(pf):
+        return pd.DataFrame({"price_ret_1": 0.0, "price_ret_7": 0.0}, index=index)
+    d = pf[pf["dq_use"] & (pf["curve_month"] == "M+0") & (pf["unit"] == "USD/MT")]
+    s = pd.Series(d["price_usd_bbl_or_mt"].astype(float).to_numpy(), index=pd.to_datetime(d["recorded_at"]).dt.normalize()).groupby(level=0).median()
+    s = s.reindex(pd.date_range(min(s.index.min(), index.min()), index.max(), freq="D")).ffill().bfill()
+    out = pd.DataFrame({"price_ret_1": s.pct_change(1), "price_ret_7": s.pct_change(7)}).fillna(0.0)
+    return out.reindex(index).fillna(0.0)
