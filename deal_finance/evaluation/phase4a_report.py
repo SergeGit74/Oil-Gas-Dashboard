@@ -29,7 +29,16 @@ def _state(f, queue, day, fx, want, bcfg, true_deal):
     b = _bridge(can, f, queue, day, fx, want, bcfg, deal_id=true_deal)
     comps = b.get("components")
     return {"gate_pass": bool(b.get("gate_pass")), "components": {k: round(float(comps[k]), 3) for k in COMPONENTS} if comps else None, "tab": deal_table(can, day, fx),
-            "erp_rows": int(len(can.as_of(day)["erp"]))}
+            "erp_rows": int(len(can.as_of(day)["erp"])), "erp_sids": set(can.as_of(day)["erp"]["source_id"])}
+
+
+def damaged_among(world: Path, sids: set) -> dict:
+    """Of the ERP postings the switch brings back into the view: how many have a damaged amount cell (any operator on the amount column), how many are x1000 slips (evaluation side)."""
+    from deal_finance.evaluation.quality_eval_ids import _damaged_cells
+
+    c = _damaged_cells(world / "synth")
+    c = c[(c["table"] == "erp_accounting") & (c["column"] == "amount") & c["source_id"].isin(sids)]
+    return {"added_with_a_damaged_amount": int(len(c)), "added_with_a_x1000_amount": int((c["operator"] == "scale_1000").sum())}
 
 
 def run_world(world: Path, out: Path) -> dict:
@@ -65,6 +74,9 @@ def run_world(world: Path, out: Path) -> dict:
                 dl = deal_level(s["tab"], ref, tol)
                 d["v3_on" if sw else "v3_off"] = {"gate_pass": s["gate_pass"], "components": s["components"], "share_within": dl["share_within_tolerance"], "lost": dl["lost"], "spurious": dl["spurious"],
                                                   "margin_err_median": dl["margin_abs_error_median"], "margin_err_mean": dl["margin_abs_error_mean"], "erp_rows_in_view": s["erp_rows"]}
+            added = r[("v3", True)]["erp_sids"] - r[("v3", False)]["erp_sids"]
+            removed = r[("v3", False)]["erp_sids"] - r[("v3", True)]["erp_sids"]
+            d["uncovered"] = {"rows_added_to_the_view": len(added), "rows_removed_from_the_view": len(removed), **damaged_among(world, added)}
             res["days"][label] = d
         # pairs: content pairs found in the cleaned state against the pairs of the clean document numbers
         erp_pairing.OVERRIDE = True
