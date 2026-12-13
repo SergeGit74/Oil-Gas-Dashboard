@@ -1,0 +1,18 @@
+# Phase 5 anomaly detection settings. SYNTHETIC. Detectors are pure functions of the cleaned state; an anomaly is an INVESTIGATION CANDIDATE, never a confirmed finding.
+# FROZEN BEFORE THE FIRST DEV LOOK (log row 56; pinned by a test): the detection tolerances and the acceptance numbers of R1 (x1000 slip), R2 (invoice amount vs quantity x rate) and R3 (invoice rate vs contract rate).
+# R4-R8 are frozen after the dev look (log row 57) with the dev numbers written next to them; R9 (payment and timing) is unscored on the generator's truth. Nothing is tuned after the fresh seeds 71-73 are scored.
+rules:
+  r1_x1000_slip:
+    band_log10: 0.05                 # a ratio within 10^(+-0.05) of 1000 or 1/1000 (about 12%) is a slip suspect; ERP amounts are converted to USD first
+    normal_log10: 0.35               # a reference that agrees within a factor of about 2.2 is "normal" (FX and rounding); a slip is flagged only when the best reference is in the slip band
+    min_amount_usd: 1.0
+  r2_amount_vs_quantity_rate:
+    tolerance_rel: 0.02              # |amount - quantity x rate| / (quantity x rate) above this; slip-like ratios are left to R1
+  r3_rate_vs_contract:
+    tolerance_rel: 0.05              # |rate - contract rate| / contract rate above this; slip-like ratios are left to R1
+acceptance:                          # scored on dev while designing, then ONCE on the fresh seeds 71, 72, 73 (realistic profile = the rules; stress is reported)
+  R1_x1000: {recall_min: 0.80, false_flag_share_max: 0.05, scored_against: "mess truth scale_1000 cells in invoice and ERP amounts still wrong in the cleaned state; flags on cells the cleaning already repaired are reported, not counted as false"}
+  R2_amount_vs_qty_rate: {recall_min: 0.90, precision_min: 0.90, scored_against: "planted invoice_amount_vs_qty_rate lines"}
+  R3_rate_vs_contract: {recall_min: 0.90, precision_min: 0.90, scored_against: "planted invoice_rate_vs_contract lines"}
+fresh_seeds: [71, 72, 73]
+dev_worlds: [{profile: realistic_rates, seed: 11}, {profile: realistic_rates, seed: 20260101}, {profile: sample_rates, seed: 11}, {profile: sample_rates, seed: 20260101}]
