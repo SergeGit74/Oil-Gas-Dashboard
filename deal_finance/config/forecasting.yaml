@@ -1,0 +1,50 @@
+# Phase 4 forecasting settings. SYNTHETIC. The ACCEPTANCE RULES below are FROZEN (log row 51) before any fresh-seed (51-53) world was generated; pinned by a test.
+# Everything here is an assumption on synthetic worlds; every result is an upper bound on what a real ledger would give.
+horizon_days: 7
+min_seasonal_cycles: 3          # a seasonal model (Holt-Winters) runs only when at least this many full weekly cycles of history exist
+first_origin_index: 20          # the first origin has 21 days of history (3 cycles); every model is scored on the same origins from here
+skip_drop_kinds: [history]      # entities first seen in a backfill ("history") drop are left out: the series starts at the first baseline drop
+world:
+  baseline_days: 77             # + 7 batch days (the world's fixed extra) = 84 days = 12 weekly cycles; measured: a 70-day world took 217 s
+  daily_rows: 300               # kept: one world takes about 4 minutes (the 150 fallback is not needed)
+series:                         # scored series (all FIRST RELEASE by recorded_at, from the cleaned state of one full run)
+  - inv_count
+  - inv_amount
+  - bank_count
+  - bank_net_usd
+  - erp_count
+  - erp_amount_usd
+interval:
+  quantiles: [0.1, 0.9]         # an 80% interval from the model's own realised out-of-sample errors
+  min_realised_errors: 10       # below this the interval comes from the training window's seasonal-naive in-sample error
+selection:
+  tolerance: 0.05               # the simplest model whose 7-day-sum WAPE is within 5% (relative) of the best
+  simplicity_order: [seasonal_naive, naive, mean28, median28, drift, holt_winters, ridge]
+models: [naive, seasonal_naive, mean28, median28, drift, holt_winters, ridge]
+rejected:
+  deep_learning: "84 points per series"
+  gradient_boosting_and_random_forest: "84 points per series; libraries not in the narrowed set"
+  sarimax: "an order search on 84 points; Holt-Winters already carries the weekly term"
+  gam_prophet: "optional in the brief; not built"
+# ACCEPTANCE RULES (scored once on fresh seeds 51, 52, 53; R3 and R6 on the REALISTIC profile only, the stress profile is reported):
+acceptance:
+  R1_leakage: "no feature or series point has recorded_at after the origin; a change after the origin changes no forecast made at the origin (tests)"
+  R2_gate: "no seasonal model is fitted at an origin with fewer than min_seasonal_cycles full weekly cycles (test: 20 days no, 21 days yes)"
+  R3_pattern_recovery:
+    series: [inv_count, erp_count, bank_count]
+    weekday_indices_within: 0.10          # at least min_weekdays_within of the 7 recovered weekday indices within this of the reference
+    min_weekdays_within: 6
+    reference: clean_world_same_series    # the weekday indices of the same first-release series built from the CLEAN world (decision D3: the spec multipliers are not the realised pattern, the generator rolls rejected days forward); the comparison with the spec multipliers is reported, not a rule
+    profile: realistic_rates              # scored on the realistic profile; the stress profile is reported
+  R4_interval_coverage: {min: 0.70, max: 0.90}     # pooled empirical coverage of the 80% interval, all series and models of the selected model per series
+  R5_completeness: "every series has a leaderboard, a selected model with its alternatives, an interval and an explanation record on every forecast row"
+  R6_value_claim:
+    claim: "a model beats seasonal naive"
+    profile: realistic_rates
+    made_only_if: "the selected model's 7-day-sum WAPE is at least min_improvement lower than seasonal naive's, pooled over the fresh seeds, on the realistic profile"
+    min_improvement: 0.05
+    otherwise: "report that seasonal naive is as good as anything tried; register nothing in MLflow"
+  R7_cash_timing: "reported next to bank cash (7-day sum WAPE); no pass/fail"
+fresh_seeds: [51, 52, 53]
+dev_worlds: [{profile: realistic_rates, seed: 11}, {profile: realistic_rates, seed: 20260101}, {profile: sample_rates, seed: 11}, {profile: sample_rates, seed: 20260101}]
+item_4a: {fresh_seeds: [61, 62, 63]}

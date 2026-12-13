@@ -11,6 +11,7 @@ from pathlib import Path
 import duckdb
 import pandas as pd
 
+from deal_finance.pnl import erp_pairing
 from deal_finance.settings import load_yaml
 
 SQL_DIR = Path(__file__).resolve().parent / "sql"
@@ -121,7 +122,7 @@ class Canonical:
         return self.con.execute(read_sql(name), [_day(T)]).df()
 
     def as_of(self, T) -> dict:
-        erp = self._q("erp_unique", T)
+        erp = self._q("erp_unique_content" if erp_pairing.enabled() else "erp_unique", T)
         return {"trades": self._q("latest_trades", T), "invoices": self._q("latest_invoices", T), "erp": erp}
 
     def first(self, T) -> dict:

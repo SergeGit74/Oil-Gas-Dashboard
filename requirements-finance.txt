@@ -7,3 +7,6 @@ numpy>=2.0
 pillow>=10.0   # scan rendering (Phase 2); its bundled DejaVu font has its licence in deal_finance/synthetic/fonts
 rapidfuzz>=3.9   # name matching (Phase 2B)
 # Later phases (installed when they start): scikit-learn, statsmodels, mlflow, pytesseract, pypdfium2
+statsmodels>=0.15,<0.16   # Phase 4 Holt-Winters (tested 0.15.0)
+scikit-learn>=1.9,<2   # Phase 4 Ridge (tested 1.9.1)
+mlflow>=3.18,<4   # Phase 4 tracking, local ./mlruns (tested 3.18.1; needs MLFLOW_ALLOW_FILE_STORE=true for the file store)

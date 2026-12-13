@@ -61,3 +61,16 @@ phase3d:
     lost_deal_error: absolute_clean_value                                   # a lost deal's error is its whole clean value
   clean_control_seeds: [11, 12, 13, 14, 20260101, 31, 32, 33]
   fresh_seeds_if_a_definition_changes: [41, 42, 43]                         # scored once, only if the control exposes a proven bridge bug
+# PHASE 4 item 4a (FROZEN before the fresh seeds 61-63 were generated; log row 52; pinned by a test): ERP accrual/reversal pairing and posting identity by CONTENT instead of
+# the document-number string (see pnl/erp_pairing.py). OFF until the acceptance rules are met; the Phase 3 numbers are reproduced with it off.
+# ACCEPTANCE (fresh seeds 61, 62, 63, both profiles, scored once): (1) zero change on the clean control (the clean states give the same walk and deal table with it on and off),
+# (2) false pairs (a content pair that is not a pair of the clean document numbers) at most max_false_pair_share of the content pairs, (3) no world with a lower deal-level share
+# within tolerance with it on than off. Seeds 13 and 43 are the motivating cases and are NOT acceptance evidence.
+erp_pairing:
+  enabled: false
+  paired_descriptions: [Freight accrual, Storage, Demurrage accrual, Claim provision]     # the descriptions the generator reverses (clean world: 1,324 reversals, all of these)
+  amount_tolerance_rel: 0.001
+  amount_tolerance_usd: 1.0
+  max_lag_days: 90                    # longest accrual-to-reversal gap in the dev clean world: 78 days
+  identity: document_no_and_content   # the as-of view keeps one row per document number AND content (deal, description, G/L, currency, D/C, posting date, amount)
+  acceptance: {max_false_pair_share: 0.02, max_clean_control_change: 0, min_share_not_lower_in_worlds: "all", seeds: [61, 62, 63]}

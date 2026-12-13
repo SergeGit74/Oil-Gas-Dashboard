@@ -13,6 +13,7 @@ from __future__ import annotations
 import pandas as pd
 
 from deal_finance.assumptions import market_assumptions as ma
+from deal_finance.pnl import erp_pairing
 from deal_finance.pnl.canonical import SERVICE_LINE, Canonical, _day
 from deal_finance.settings import load_yaml
 
@@ -37,10 +38,12 @@ def erp_lines(erp: pd.DataFrame, fx, T) -> pd.DataFrame:
     if erp.empty:
         return pd.DataFrame(columns=["deal_id", "line", "amount", "source", "ref", "recorded_at"])
     rev = {d[:-4] for d in erp["document_no"] if str(d).endswith("-REV")}
+    by_number, by_content = erp_pairing.pairs(erp) if erp_pairing.enabled() else ({}, {})
+    content_reversals, content_accruals = set(by_content), set(by_content.values())
     rows = []
     for r in erp.itertuples(index=False):
         d = str(r.description)
-        if r.deal_id in ("", None) or d == "Revenue" or str(r.document_no).endswith("-REV"):
+        if r.deal_id in ("", None) or d == "Revenue" or str(r.document_no).endswith("-REV") or r.source_id in content_reversals:
             continue
         acct = str(r.gl_account)
         if d == "FX revaluation":
@@ -50,7 +53,7 @@ def erp_lines(erp: pd.DataFrame, fx, T) -> pd.DataFrame:
         elif d == "Claim provision":
             line, src = "claim", "erp_posting"
         elif d.endswith("accrual") or d == "Storage":
-            if r.document_no in rev:
+            if r.document_no in rev or r.source_id in content_accruals:
                 continue
             line = (
                 "freight"
