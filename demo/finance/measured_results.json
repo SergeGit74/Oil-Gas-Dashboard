@@ -292,6 +292,16 @@
   "doc": "docs/FINANCE_MODEL.md",
   "needle": "the median is 0.0 in the cleaned states"
  },
+ "recon_gl_note": {
+  "text": "The largest item, unbooked purchase cost, exists by design (the ERP carries no purchase cost; DOMAIN_ASSUMPTIONS A9). It is also about -20.0bn in the clean world: -19.8bn cleaned and -20.0bn clean on the diagnosed world, so it is not damage.",
+  "doc": "docs/FINANCE_MODEL.md",
+  "needle": "-19.8bn in the cleaned state and -20.0bn in the clean world"
+ },
+ "fresh_41_43": {
+  "text": "On the fresh seeds 41-43 (realistic) the cleaned plus re-link share within 0.25 USD/t was 0.70 in each of the three worlds on the last built day (0.68 to 0.74 at the baseline end).",
+  "doc": "docs/FINANCE_MODEL.md",
+  "needle": "0.70 in each of the three worlds on the last built day (0.68 to 0.74, median 0.71, at the baseline end)"
+ },
  "portfolio_totals": {
   "text": "Totals move with a few damaged deals. In the Phase 3E evaluation the total P&L of a cleaned realistic world was off from the clean total by +90 to +1,104 USD million (clean totals 402 and 454 USD million). Read the median margin per tonne and the distribution, not the total.",
   "doc": "docs/FINANCE_MODEL.md",

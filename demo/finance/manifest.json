@@ -3,114 +3,114 @@
  "desk_day": "2026-09-29",
  "seed": 91,
  "config_hash": "e6cd8079c82524c2",
- "code_version": "94a9374",
- "started_at": "2026-12-14T17:52:53.799436+00:00",
+ "code_version": "641cf24",
+ "started_at": "2026-12-14T18:59:57.125991+00:00",
  "stages": [
   {
    "stage": "batch",
-   "start": "2026-12-14T17:52:53.799436+00:00",
+   "start": "2026-12-14T18:59:57.125991+00:00",
    "rows_in": null,
    "rows_out": 26916,
    "status": "ok",
-   "seconds": 1.515,
+   "seconds": 2.928,
    "extra": {
     "new_days": 0
    },
-   "end": "2026-12-14T17:52:55.314515+00:00"
+   "end": "2026-12-14T19:00:00.053874+00:00"
   },
   {
    "stage": "quality_full",
-   "start": "2026-12-14T17:52:55.359494+00:00",
+   "start": "2026-12-14T19:00:00.081360+00:00",
    "rows_in": null,
    "rows_out": 26916,
    "status": "ok",
-   "seconds": 311.552,
+   "seconds": 228.442,
    "extra": {},
-   "end": "2026-12-14T17:58:06.911416+00:00"
+   "end": "2026-12-14T19:03:48.523730+00:00"
   },
   {
    "stage": "canonical",
-   "start": "2026-12-14T17:58:06.930395+00:00",
+   "start": "2026-12-14T19:03:48.545243+00:00",
    "rows_in": null,
    "rows_out": 26146,
    "status": "ok",
-   "seconds": 3.606,
+   "seconds": 2.862,
    "extra": {},
-   "end": "2026-12-14T17:58:10.536136+00:00"
+   "end": "2026-12-14T19:03:51.407461+00:00"
   },
   {
    "stage": "reconciliation",
-   "start": "2026-12-14T17:58:10.536136+00:00",
+   "start": "2026-12-14T19:03:51.407461+00:00",
    "rows_in": null,
    "rows_out": 4,
    "status": "ok",
-   "seconds": 49.594,
+   "seconds": 41.252,
    "extra": {},
-   "end": "2026-12-14T17:59:00.129788+00:00"
+   "end": "2026-12-14T19:04:32.659115+00:00"
   },
   {
    "stage": "pnl",
-   "start": "2026-12-14T17:59:00.129788+00:00",
+   "start": "2026-12-14T19:04:32.659115+00:00",
    "rows_in": null,
    "rows_out": 523,
    "status": "ok",
-   "seconds": 34.225,
+   "seconds": 30.31,
    "extra": {},
-   "end": "2026-12-14T17:59:34.354421+00:00"
+   "end": "2026-12-14T19:05:02.969151+00:00"
   },
   {
    "stage": "forecast",
-   "start": "2026-12-14T17:59:34.354421+00:00",
+   "start": "2026-12-14T19:05:02.969151+00:00",
    "rows_in": null,
    "rows_out": 77,
    "status": "ok",
-   "seconds": 55.463,
+   "seconds": 62.472,
    "extra": {},
-   "end": "2026-12-14T18:00:29.816928+00:00"
+   "end": "2026-12-14T19:06:05.441162+00:00"
   },
   {
    "stage": "anomaly",
-   "start": "2026-12-14T18:00:29.816928+00:00",
+   "start": "2026-12-14T19:06:05.441162+00:00",
    "rows_in": null,
    "rows_out": 422,
    "status": "ok",
-   "seconds": 78.872,
+   "seconds": 66.621,
    "extra": {},
-   "end": "2026-12-14T18:01:48.688794+00:00"
+   "end": "2026-12-14T19:07:12.062348+00:00"
   },
   {
    "stage": "view",
-   "start": "2026-12-14T18:01:48.688794+00:00",
+   "start": "2026-12-14T19:07:12.062348+00:00",
    "rows_in": null,
    "rows_out": 23,
    "status": "ok",
-   "seconds": 18.325,
+   "seconds": 14.897,
    "extra": {},
-   "end": "2026-12-14T18:02:07.013987+00:00"
+   "end": "2026-12-14T19:07:26.958937+00:00"
   },
   {
    "stage": "checks",
-   "start": "2026-12-14T18:02:07.013987+00:00",
+   "start": "2026-12-14T19:07:26.958937+00:00",
    "rows_in": null,
    "rows_out": 1,
    "status": "ok",
-   "seconds": 0.007,
+   "seconds": 0.006,
    "extra": {},
-   "end": "2026-12-14T18:02:07.020982+00:00"
+   "end": "2026-12-14T19:07:26.964933+00:00"
   },
   {
    "stage": "gate",
-   "start": "2026-12-14T18:02:07.020982+00:00",
+   "start": "2026-12-14T19:07:26.964933+00:00",
    "rows_in": null,
    "rows_out": null,
    "status": "ok",
-   "seconds": 0.002,
+   "seconds": 0.003,
    "extra": {},
-   "end": "2026-12-14T18:02:07.022982+00:00"
+   "end": "2026-12-14T19:07:26.967441+00:00"
   },
   {
    "stage": "publish",
-   "start": "2026-12-14T18:02:07.022982+00:00",
+   "start": "2026-12-14T19:07:26.967441+00:00",
    "rows_in": null,
    "rows_out": null,
    "status": "running",
@@ -127,6 +127,9 @@
   },
   "dq_profile": {
    "rows": 54
+  },
+  "forecast_history": {
+   "rows": 280
   },
   "forecasts": {
    "rows": 77
@@ -322,9 +325,9 @@
   "days": [
    "2026-09-29"
   ],
-  "reason": "full run is cheap (last 216.32s <= 480s)",
+  "reason": "full run is cheap (last 303.83s <= 480s)",
   "summary": {
-   "seconds": 303.83,
+   "seconds": 221.96,
    "ledger_rows": 19534,
    "review_items": 5520,
    "raw_unchanged": true
@@ -391,6 +394,6 @@
   "anomaly_type": "scale_slip_x1000",
   "table": "erp_accounting"
  },
- "finished_at": "2026-12-14T18:02:07.027978+00:00",
- "seconds_total": 553.229
+ "finished_at": "2026-12-14T19:07:26.973440+00:00",
+ "seconds_total": 449.847
 }
