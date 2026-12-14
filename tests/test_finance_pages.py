@@ -48,7 +48,7 @@ def make_run(base: Path, run_id="RUN1", published=True, finished=None, closes=Fa
                   "financial_impact": [5000.0], "explanation": ["A value looks 1000 times too large. An investigation candidate, not a finding."], "investigation_priority": ["High"], "methods_agreeing": [2], "run_id": [run_id], "table": ["invoice_settlement"], "source_id": ["s"], "ref_source_id": [""]}).to_parquet(run / "anomalies.parquet", index=False)
     pd.DataFrame({"item_id": ["R1", "R2", "R3"], "run_id": run_id, "kind": ["name", "name", "scale"], "table": "t", "source_id": "s", "field": "f", "current": ["ACME SHIPPING", "ACME SHIPPING", "100"], "proposed": ["Acme Shipping", "Acme Shipping", "1"], "reason": "r", "confidence": [0.9, 0.8, 0.6],
                   "priority": [1.0, 1.0, 1.0], "evidence": "{}", "status": "open"}).to_parquet(run / "review_queue.parquet", index=False)
-    pd.DataFrame({"vendor": ["V1"], "deal_id": ["DL-1"], "service": ["Freight"], "invoice_no": ["I1"], "invoice_date": ["2026-09-01"], "amount_usd": [1000.0], "age_days": [51]}).to_parquet(run / "open_invoices.parquet", index=False)
+    pd.DataFrame({"vendor": ["V1", "V1 Co."], "vendor_resolved": [True, False], "deal_id": ["DL-1", "DL-1"], "service": ["Freight", "Freight"], "invoice_no": ["I1", "I2"], "invoice_date": ["2026-09-01", "2026-09-02"], "amount_usd": [1000.0, 500.0], "age_days": [51, 50]}).to_parquet(run / "open_invoices.parquet", index=False)
     pd.DataFrame({"rule": ["ids.repair"], "action": ["repair"], "count": [4]}).to_parquet(run / "dq_profile.parquet", index=False)
     registry.upsert("finance_runs", {"run_id": run_id, "desk_date": "2026-10-22", "status": "published" if published else "gate_failed", "published": published}, base / "registry")
     if published:
@@ -92,6 +92,8 @@ def test_the_page_renders_every_tab_from_the_snapshot_with_the_banner_and_no_ban
         assert word not in text, word
     assert "supported by a document of the right kind" in text and not re.search(r"recovered", text)
     assert "walks closing" in text and "3 of 32" in text and "22 of 29" in text
+    assert "the bridge does not add up" in text and not re.search(r"(?<!['])the walk closes", text) and "does not close" not in text
+    assert "median margin per tonne" in text and "not yet final" in text and "name variants not yet resolved are listed separately" in text and "v1 co." in text
 
 
 def test_the_walk_that_closes_says_it_is_one_run_and_shows_the_across_worlds_figure(tmp_path, monkeypatch):
@@ -102,7 +104,8 @@ def test_the_walk_that_closes_says_it_is_one_run_and_shows_the_across_worlds_fig
     monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(out))
     monkeypatch.setattr("deal_finance.settings.output_dir", lambda: tmp_path / "x")
     text = rendered(AppTest.from_file(PAGE, default_timeout=60).run())
-    assert "walk closes" in text and "one run on one synthetic world" in text and "3 of 32" in text
+    assert "bridge adds up" in text and "one synthetic world" in text and "3 of 32" in text
+    assert "nothing unexplained" not in text and not re.search(r"(?<!['])the walk closes", text) and "not checked against the truth" in text
 
 
 def test_no_data_and_a_corrupted_snapshot_give_a_message_not_an_exception(tmp_path, monkeypatch, snapshot):
@@ -161,7 +164,8 @@ def test_waterfall_adds_up_and_the_status_words_are_the_three_defined_ones():
     wf = V.waterfall(deal)
     assert wf.iloc[0]["step"] == "Entry netback" and wf.iloc[-1]["step"] == "Final netback" and wf.iloc[-2]["step"] == "Unexplained"
     assert abs(wf["delta"].sum() + deal["entry_netback"] - deal["final_netback"]) < 1e-9
-    assert "does NOT close" in V.walk_sentence(deal)
+    assert "does not add up" in V.walk_sentence(deal) and "closes" not in V.walk_sentence(deal) and not V.adds_up(deal)
+    assert V.adds_up(dict(deal, residual=0.2)) and "adds up (residual" in V.walk_sentence(dict(deal, residual=0.2))
     from deal_finance.pipeline import view_stage as vs
 
     assert vs.component_status("freight", -4.0, {"invoice": 2})[0] == vs.SUPPORTED
@@ -207,3 +211,23 @@ def test_the_real_snapshot_renders_all_tabs_without_banned_words(monkeypatch, tm
     assert "postings withheld" in text and "22 of 29" in text
     at.selectbox[0].select("inv_paid_amount").run()
     assert not at.exception
+
+
+def test_portfolio_opens_by_revenue_with_a_distribution_and_unresolved_vendors_are_separate(snapshot):
+    src = fsrc.choose()
+    dt_ = V.deal_table(fsrc.table(src, "deal_pnl_view"), fsrc.pnl_snapshot(src))
+    assert list(dt_["revenue"]) == sorted(dt_["revenue"], reverse=True)
+    d = V.distribution(dt_)
+    assert d["deals"] == 2 and d["not_final"] == 2 and d["negative"] == 0 and d["median_margin_per_tonne"] == 300.0
+    op = fsrc.table(src, "open_invoices")
+    assert list(V.open_by_vendor(op)["vendor"]) == ["V1"] and list(V.unresolved_vendors(op)["vendor"]) == ["V1 Co."]
+
+
+def test_the_snapshot_keeps_every_anomaly_type_and_the_largest_slips(tmp_path):
+    rows = []
+    for t, n, pr in (("scale_slip_x1000", 60, "High"), ("duplicate_trade", 120, "Low"), ("wrong_period", 90, "Low"), ("wrong_deal", 100, "Medium"), ("net_zero_reallocation", 100, "Medium"), ("related_party_off_market", 80, "Medium"), ("invoice_rate_vs_contract", 90, "Medium"), ("x", 5, "Low")):
+        rows += [{"anomaly_type": t, "investigation_priority": pr, "financial_impact": float(i)} for i in range(n)]
+    out = snap.capped_anomalies(pd.DataFrame(rows))
+    assert len(out) <= snap.ANOMALY_TOP and set(out["anomaly_type"]) == {r["anomaly_type"] for r in rows}
+    slips = out[out["anomaly_type"] == "scale_slip_x1000"]
+    assert len(slips) <= 40 and slips["financial_impact"].min() >= 20.0

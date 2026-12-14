@@ -12,6 +12,7 @@ from deal_finance.anomaly.view import withhold_erp
 from deal_finance.pnl import asof
 from deal_finance.pnl.canonical import Canonical
 from deal_finance.pnl.deal_view import cost_lines
+from deal_finance.quality.names import master_names
 
 COMPONENT_LINES = {
     "fx": ["fx"],
@@ -74,6 +75,7 @@ def build(frames: dict, flags: pd.DataFrame, can: Canonical, T, fx, basis: str, 
     pd.DataFrame(
         {
             "vendor": op["vendor"],
+            "vendor_resolved": op["vendor"].isin(set(master_names())),
             "deal_id": op["deal_id"],
             "service": op["service"],
             "invoice_no": op["invoice_no"],

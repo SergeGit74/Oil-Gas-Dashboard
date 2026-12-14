@@ -17,7 +17,15 @@ def deal_table(view: pd.DataFrame, default: pd.DataFrame | None = None) -> pd.Da
     if default is not None and len(default):
         d = default.set_index("deal_id")["gross_margin"]
         out["changed_by_withholding"] = [bool(abs(g - d.get(i, g)) > 0.5) for i, g in zip(out["deal_id"], out["gross_margin"])]
-    return out.sort_values("gross_margin").reset_index(drop=True)
+    return out.sort_values("revenue", ascending=False).reset_index(drop=True)
+
+
+def distribution(df: pd.DataFrame) -> dict:
+    """Where the portfolio stands, before any single deal: median margin per tonne, share of deals with a negative margin, deals not yet final."""
+    if df.empty:
+        return {}
+    return {"median_margin_per_tonne": float(df["margin_per_tonne"].median()), "share_negative": float((df["gross_margin"] < 0).mean()), "negative": int((df["gross_margin"] < 0).sum()),
+            "not_final": int((df["state"] != "final").sum()), "deals": int(len(df))}
 
 
 def totals(df: pd.DataFrame) -> dict:
@@ -40,9 +48,19 @@ def waterfall(deal: dict) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["step", "start", "end", "delta"])
 
 
+ADDS_UP_TOLERANCE = 0.25
+
+
+def adds_up(deal: dict) -> bool:
+    """Run-level arithmetic only: the residual of the bridge is within 0.25 USD/t. It does NOT say the components are right (that needs the truth, which exists on synthetic evaluation worlds only)."""
+    return abs(float(deal["residual"])) <= ADDS_UP_TOLERANCE
+
+
 def walk_sentence(deal: dict) -> str:
     parts = [f"{k} {deal['components'][k]:+.2f}" for k in ORDER if k in deal["components"] and abs(deal["components"][k]) >= 0.005]
-    closes = "The walk closes (nothing unexplained)." if deal.get("closes") else f"The walk does NOT close: {deal['residual']:+.2f} USD/t is unexplained."
+    r = float(deal["residual"])
+    closes = (f"The bridge adds up (residual {r:+.2f} USD/t): the steps account for the whole change between the booked and the final netback. The steps themselves are NOT checked against the truth."
+              if adds_up(deal) else f"The bridge does not add up: {r:+.2f} USD/t of the change is unexplained. The steps themselves are NOT checked against the truth.")
     return (f"Deal {deal['deal_id']} was booked at {deal['entry_netback']:.2f} USD/t and ends at {deal['final_netback']:.2f} USD/t. Steps in USD/t: "
             + (", ".join(parts) if parts else "none") + f". {closes}")
 
@@ -117,10 +135,23 @@ def anomaly_candidates(a: pd.DataFrame, types=None, priorities=None) -> pd.DataF
 
 
 def open_by_vendor(op: pd.DataFrame) -> pd.DataFrame:
+    """Open invoices by vendor and age for vendors the names stage resolved to a canonical name (all of them when the table has no `vendor_resolved` column)."""
     if op.empty:
         return op
+    if "vendor_resolved" in op:
+        op = op[op["vendor_resolved"]]
+        if op.empty:
+            return op
     bins = pd.cut(op["age_days"], [-10000, 30, 60, 90, 100000], labels=["0-30 days", "31-60", "61-90", "over 90"])
     return op.assign(age=bins.astype(str)).pivot_table(index="vendor", columns="age", values="amount_usd", aggfunc="sum", fill_value=0.0).reset_index()
+
+
+def unresolved_vendors(op: pd.DataFrame) -> pd.DataFrame:
+    """Vendor strings the names stage did not resolve to a canonical name, listed separately: one row per string."""
+    if op.empty or "vendor_resolved" not in op:
+        return op.iloc[0:0]
+    u = op[~op["vendor_resolved"]]
+    return u.groupby("vendor").agg(open_invoices=("invoice_no", "count"), amount_usd=("amount_usd", "sum"), oldest_days=("age_days", "max")).reset_index().sort_values("amount_usd", ascending=False).reset_index(drop=True)
 
 
 def cash_out(fc: pd.DataFrame) -> pd.DataFrame:

@@ -43,6 +43,18 @@ def banner():
 with tabs[0]:
     banner()
     dt = V.deal_table(pnl_view, pnl_def)
+    dist = V.distribution(dt)
+    if dist:
+        c = st.columns(4)
+        c[0].metric("Median margin per tonne (USD)", f"{dist['median_margin_per_tonne']:,.2f}")
+        c[1].metric("Deals with a negative margin", f"{dist['negative']:,} of {dist['deals']:,} ({dist['share_negative']:.0%})")
+        c[2].metric("Deals not yet final", f"{dist['not_final']:,}")
+        c[3].metric("Sorted by", "revenue, largest first")
+        st.caption("Early-lifecycle deals carry cost before revenue, so some negative margins are timing, not loss. Some are data damage: the table below is sorted by revenue, not by margin.")
+        pm = res.get("portfolio", {})
+        if pm:
+            st.caption(f"Measured on synthetic worlds: {pm['median_error_text']}; share of deals within 0.25 USD/t of the clean world: "
+                       + "; ".join(f"{r['profile']} {r['deals']} of {r['of']}" for r in res.get("data_quality", {}).get("deal_level_within_tolerance", []) if r["state"].startswith("cleaned + re-link")) + ".")
     t = V.totals(dt)
     if t:
         c = st.columns(4)
@@ -74,11 +86,12 @@ with tabs[1]:
         st.subheader("What supports each step")
         st.caption(W.STATUS_DEFINITION)
         st.dataframe(V.status_table(d), hide_index=True, width="stretch")
-        if d.get("closes"):
-            st.info("In THIS run the walk closes. That is one run on one synthetic world; across worlds most walks do not close (table below).")
+        if V.adds_up(d):
+            st.info(f"The bridge adds up in this run (residual {d['residual']:+.2f} USD/t). That is arithmetic only: the steps are not checked against the truth, and this is one run on one synthetic world.")
         else:
-            st.warning("In this run the walk does NOT close: the unexplained step above is real, not rounded away.")
-    st.subheader("Walks that close on cleaned data, across worlds")
+            st.warning(f"The bridge does not add up in this run: {d['residual']:+.2f} USD/t is unexplained; the Unexplained bar above is real, not rounded away.")
+        st.caption(W.BRIDGE_VS_CLOSES)
+    st.subheader("Walks that close on cleaned data, across synthetic worlds (evaluation definition)")
     st.caption(res.get("walks_closing", {}).get("text", ""))
     st.dataframe(V.across_worlds(res), hide_index=True, width="stretch")
 
@@ -152,6 +165,9 @@ with tabs[6]:
     op = fsrc.table(src, "open_invoices")
     st.subheader("Open invoices by vendor and age (USD)")
     st.dataframe(V.open_by_vendor(op), hide_index=True, width="stretch")
+    st.subheader("Vendor name variants not yet resolved")
+    st.caption("Name variants not yet resolved are listed separately.")
+    st.dataframe(V.unresolved_vendors(op), hide_index=True, width="stretch")
     st.subheader("Expected cash paid out, next 7 days (cash timing model)")
     co = V.cash_out(fsrc.table(src, "forecasts"))
     if len(co):
@@ -165,7 +181,8 @@ with tabs[7]:
     for line in W.LIMITS:
         st.write("- " + line)
     st.write(W.NOT_BUILT)
-    st.subheader("Walks that close on cleaned data, across worlds")
+    st.write(W.BRIDGE_VS_CLOSES)
+    st.subheader("Walks that close on cleaned data, across synthetic worlds (evaluation definition)")
     st.dataframe(V.across_worlds(res), hide_index=True, width="stretch")
     st.subheader("This run")
     st.json({k: m.get(k) for k in ("run_id", "desk_day", "code_version", "config_hash", "seed", "status")})

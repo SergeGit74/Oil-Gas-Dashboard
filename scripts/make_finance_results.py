@@ -59,6 +59,11 @@ RESULTS = {
         "relink": {"right": 301, "changes": 305, "orphans_right": 380, "orphans": 473, "doc": FM, "needle": "305 changes, 301 right"},
         "text": "Share of deals whose margin is within 0.25 USD/t of the clean world, last built day, pooled over 16 synthetic worlds. Mean margin errors stay large (tens to hundreds of USD/t) because a few wrong deals dominate.",
     },
+    "portfolio": {
+        "median_error_text": "the median absolute margin error is 0.0 USD/t in the cleaned states, while the mean error stays large (tens to hundreds of USD/t) because a few wrong deals dominate",
+        "doc": FM,
+        "needle": "the median is 0.0 in the cleaned states",
+    },
     "walks_closing": {
         "text": "Walks that close on cleaned data across worlds (the bridge residual within 0.25 USD/t and every component right), 32 walks = 16 worlds x 2 as-of days. The bridge is exact on the clean world: the failures are data damage, not the bridge.",
         "rows": [

@@ -23,12 +23,23 @@ from finance_source import META, RESULTS_FILE, sha256  # noqa: E402
 
 TABLES = ["recon_layers", "recon_to_gl_items", "forecasts", "anomalies", "review_queue", "deal_pnl_view", "open_invoices", "dq_profile"]
 CAP_BYTES = 5_000_000
-REVIEW_TOP, ANOMALY_TOP = 500, 300
+REVIEW_TOP, ANOMALY_TOP, ANOMALY_PER_TYPE = 500, 300, 40
 SCAN = [re.compile(p) for p in (r"sk-[A-Za-z0-9]{16,}", r"[\w.+-]+@[\w-]+\.[\w.-]+", r"[A-Za-z]:\\Users", r"/home/\w+", r"(?i)api[_-]?key\s*[:=]", r"(?i)password\s*[:=]")]
 
 
 class SnapshotRefused(RuntimeError):
     pass
+
+
+def capped_anomalies(df: pd.DataFrame) -> pd.DataFrame:
+    """Up to 40 per type (by priority, then impact: the largest slips stay visible), so every anomaly type appears; the total stays within the 300 cap (the lowest-ranked rows go first)."""
+    d = df.assign(_r=df["investigation_priority"].map({"High": 0, "Medium": 1, "Low": 2}).fillna(3)).sort_values(["_r", "financial_impact"], ascending=[True, False])
+    cap = ANOMALY_PER_TYPE
+    while True:
+        out = d.groupby("anomaly_type", sort=False).head(cap)
+        if len(out) <= ANOMALY_TOP or cap == 1:
+            return out.head(ANOMALY_TOP).drop(columns="_r")
+        cap -= 1
 
 
 def scan(folder: Path) -> list:
@@ -67,7 +78,7 @@ def build(base: Path, out: Path, run_id: str | None = None) -> dict:
                 df = df.sort_values("priority", ascending=False).head(REVIEW_TOP)
                 df = df.drop(columns=[c for c in ("evidence",) if c in df.columns])
             if t == "anomalies":
-                df = df.assign(_r=df["investigation_priority"].map({"High": 0, "Medium": 1, "Low": 2})).sort_values(["_r", "financial_impact"], ascending=[True, False]).drop(columns="_r").head(ANOMALY_TOP)
+                df = capped_anomalies(df)
             df.to_parquet(tmp / f"{t}.parquet", index=False)
         shutil.copy(ROOT / "finance_views" / RESULTS_FILE, tmp / RESULTS_FILE)
         size = sum(p.stat().st_size for p in tmp.iterdir())

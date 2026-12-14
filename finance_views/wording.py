@@ -11,6 +11,11 @@ STATUS_DEFINITION = (
     "'no supporting document found' (the component is not zero but no such row exists, or only a trade estimate), "
     "'not checkable on this data' (the component is zero and no row of that kind exists). A label is NOT a statement that the amount is right."
 )
+BRIDGE_VS_CLOSES = (
+    "Two different statements are kept apart. 'The bridge adds up (residual X USD/t)' is arithmetic on THIS run: the steps sum to the change between the booked and the final netback. "
+    "'The walk closes' is reserved for the evaluation on synthetic worlds: the residual is within 0.25 USD/t AND every step matches the clean world, which can only be known where the truth is known. "
+    "This page never says that a step is right; it says whether a document of the right kind exists for it."
+)
 NOT_BUILT = "Not built: OCR and scanned documents, bank slips, a 'Your book' brief section, any write-back from the dashboard."
 LIMITS = [
     "The cleaning was developed and scored on synthetic damage only; real ledgers will behave differently.",
