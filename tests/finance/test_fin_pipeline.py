@@ -53,7 +53,7 @@ def test_the_manifest_has_per_stage_timings_and_the_walk_status(world):
     assert {"run_id", "code_version", "config_hash", "seed", "desk_day", "batches", "checks", "tables", "recon_to_gl", "snapshot"} <= set(m)
     for t in ("deal_pnl_placeholder",):
         assert t not in m["tables"]
-    assert {"recon_layers", "recon_to_gl_items", "forecasts", "anomalies", "review_queue", "deal_pnl_view", "open_invoices", "dq_profile"} <= set(m["tables"])
+    assert {"recon_layers", "recon_to_gl_items", "forecasts", "anomalies", "review_queue", "deal_pnl_view", "open_invoices", "dq_profile", "forecast_history"} <= set(m["tables"])
     assert "n_withheld" in m["withheld"] and all("status" in c for c in m["walk"].get("deals", [{"evidence": {}}])[0].get("evidence", {}).values())
 
 

@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT))
 from deal_finance import registry  # noqa: E402
 from finance_source import META, RESULTS_FILE, sha256  # noqa: E402
 
-TABLES = ["recon_layers", "recon_to_gl_items", "forecasts", "anomalies", "review_queue", "deal_pnl_view", "open_invoices", "dq_profile"]
+TABLES = ["recon_layers", "recon_to_gl_items", "forecasts", "anomalies", "review_queue", "deal_pnl_view", "open_invoices", "dq_profile", "forecast_history"]
 CAP_BYTES = 5_000_000
 REVIEW_TOP, ANOMALY_TOP, ANOMALY_PER_TYPE = 500, 300, 40
 SCAN = [re.compile(p) for p in (r"sk-[A-Za-z0-9]{16,}", r"[\w.+-]+@[\w-]+\.[\w.-]+", r"[A-Za-z]:\\Users", r"/home/\w+", r"(?i)api[_-]?key\s*[:=]", r"(?i)password\s*[:=]")]

@@ -7,9 +7,11 @@ Two things in one repository, one dashboard:
 
 **Status: working draft.** Not financial, investment or trading advice. Demo: [TODO: demo URL]. Walkthrough: [TODO: video URL]. Screenshots: [TODO: add 2-3 screenshots].
 
-## The three headline results (synthetic worlds, scored once on fresh seeds, rules frozen first)
+## The three headline results (cleaning: 16 synthetic worlds pooled, including worlds used during development; anomalies: fresh seeds 71-73 scored once; forecasting: fresh seeds 51-53 scored once)
 
-1. **Cleaning and linking.** Share of deals whose margin is within 0.25 USD/t of the clean world, realistic profile: raw 780 of 1,694, cleaned 1,071 of 1,694, cleaned plus line re-linking 1,196 of 1,694 (stress profile: 472, 771 and 911 of 1,785).
+Rules were frozen before scoring. Only the anomaly numbers and the forecasting numbers are fresh seeds scored once; the cleaning numbers (780, 1,071 and 1,196 of 1,694; 472, 771 and 911 of 1,785) pool 16 worlds that include the worlds used while the cleaning was developed. On the fresh seeds 41-43 alone (realistic, three worlds) the cleaned plus re-link share was about 0.70 in each world on the last built day. "Within 0.25 USD/t" means the deal's margin is recovered to within 25 cents a tonne of the clean world's margin.
+
+1. **Cleaning and linking (pooled, 16 worlds).** Share of deals whose margin is within 0.25 USD/t of the clean world, realistic profile: raw 780 of 1,694, cleaned 1,071 of 1,694, cleaned plus line re-linking 1,196 of 1,694 (stress profile: 472, 771 and 911 of 1,785).
    *Caveats:* the typical deal is right (median error 0.0 USD/t) but a few wrong deals dominate the mean; the TERM-0001 margin walk closes on cleaned data in only 3 of 32 walks (the clean-world control closes 32 of 32, so the bridge itself is exact: the failures are data damage).
 2. **Anomaly detection.** Planted cases found, realistic worlds: x1000 slips 53 of 64 (0 false flags), amount vs quantity x rate 129 of 129, rate vs contract 299 of 299, wrong deal 30 of 72, wrong period 36 of 83, reallocation 64 of 71, related-party price 64 of 69; planted USD impact captured 459m of 505m = 0.91 (0.75 without the related-party rule).
    *Caveats:* **duplicates 22 of 29 did NOT meet their 0.80 line**; wrong-deal precision against the planted cases is only 0.11 because the cleaned data still carry damaged deal ids; on the stress profile x1000 slips (426 of 560), wrong period (24 of 85) and reallocation (47 of 69) fall below their lines. These are recalls of cases the generator planted, not a performance claim on real data. Flags are "investigation candidates", never findings.

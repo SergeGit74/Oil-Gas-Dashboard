@@ -9,10 +9,12 @@ from pathlib import Path
 import pandas as pd
 
 from deal_finance.anomaly.view import withhold_erp
+from deal_finance.forecasting.series import build_first_release
 from deal_finance.pnl import asof
 from deal_finance.pnl.canonical import Canonical
 from deal_finance.pnl.deal_view import cost_lines
 from deal_finance.quality.names import master_names
+from deal_finance.settings import load_yaml
 
 COMPONENT_LINES = {
     "fx": ["fx"],
@@ -84,6 +86,11 @@ def build(frames: dict, flags: pd.DataFrame, can: Canonical, T, fx, basis: str, 
             "age_days": (pd.Timestamp(T) - pd.to_datetime(op["invoice_date"])).dt.days,
         }
     ).to_parquet(run_dir / "open_invoices.parquet", index=False)
+    fcfg = load_yaml("forecasting.yaml")
+    series = build_first_release(frames, tuple(fcfg["skip_drop_kinds"]))
+    names = [c for c in list(fcfg["series"]) + ["inv_paid_amount", "inv_paid_count"] if c in series.columns]
+    tail = series[names].tail(28)
+    pd.DataFrame([(n, d.date().isoformat(), float(v)) for n in names for d, v in tail[n].items()], columns=["series", "day", "actual"]).to_parquet(run_dir / "forecast_history.parquet", index=False)
     led = pd.read_parquet(ledger_path)
     led.groupby(["rule", "action"]).size().rename("count").reset_index().to_parquet(run_dir / "dq_profile.parquet", index=False)
     for d in walk.get("deals", []):

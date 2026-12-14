@@ -38,16 +38,19 @@ def totals(df: pd.DataFrame) -> dict:
 def waterfall(deal: dict) -> pd.DataFrame:
     """Entry netback, each component in the attribution order, the unexplained residual, the final netback (USD per tonne). The steps add up to the final figure by construction."""
     entry, final = float(deal["entry_netback"]), float(deal["final_netback"])
+    def lab(v):
+        return "0.00" if abs(v) < 0.005 else f"{v:+.2f}"
+
     rows, run = [("Entry netback (booked)", 0.0, entry, 0.0, "total", f"{entry:.2f}")], entry
     for k in [c for c in ORDER if c in deal["components"]]:
         v = float(deal["components"][k])
-        rows.append((k.capitalize(), run, run + v, v, "step", f"{v:+.2f}"))
+        rows.append((k.capitalize(), run, run + v, v, "step", lab(v)))
         run += v
     r = float(deal["residual"])
-    rows.append(("Unexplained", run, run + r, r, "step", f"{r:+.2f}"))
+    rows.append(("Unexplained", run, run + r, r, "step", lab(r)))
     rows.append(("Final netback", 0.0, final, 0.0, "total", f"{final:.2f}"))
     df = pd.DataFrame(rows, columns=["step", "start", "end", "delta", "kind", "label"])
-    df["colour"] = ["booked/final" if k == "total" else ("decrease" if d < 0 else "increase") for k, d in zip(df["kind"], df["delta"])]
+    df["colour"] = ["booked/final" if k == "total" else ("no change" if abs(d) < 0.005 else ("decrease" if d < 0 else "increase")) for k, d in zip(df["kind"], df["delta"])]
     return df
 
 
@@ -98,6 +101,55 @@ def review_by_name(queue: pd.DataFrame, top: int = 500) -> pd.DataFrame:
 
 def queue_kinds(queue: pd.DataFrame) -> pd.DataFrame:
     return queue["kind"].value_counts().rename_axis("kind").reset_index(name="items") if len(queue) else queue
+
+
+ZERO_COLUMNS = ["scan_only_unrecovered", "fan_out_one_to_one", "repeated_pairs_dropped"]
+
+
+def recon_layers_display(layers: pd.DataFrame) -> pd.DataFrame:
+    """The layer table without the columns that are zero in every row (scan-only, fan-out, repeated pairs), unless any of them is non-zero."""
+    if layers.empty:
+        return layers
+    drop = [c for c in ZERO_COLUMNS if c in layers and (layers[c].fillna(0) == 0).all()]
+    return layers.drop(columns=drop)
+
+
+def recon_items_display(items: pd.DataFrame) -> pd.DataFrame:
+    """Amounts in USD million with thousands separators; the unit is in the column name; counts with thousands separators."""
+    if items.empty:
+        return items
+    out = pd.DataFrame({"item": items["item"], "amount (USD million)": [f"{v / 1e6:,.1f}" for v in items["amount_usd"]], "rows": [f"{int(n):,}" for n in items["count"]]})
+    return out
+
+
+def describe_rule(rule: str) -> str:
+    from finance_views.wording import RULE_TEXT, UNKNOWN_RULE
+
+    return RULE_TEXT.get(rule, UNKNOWN_RULE)
+
+
+def profile_display(prof: pd.DataFrame) -> pd.DataFrame:
+    if prof.empty:
+        return prof
+    p = prof.sort_values("count", ascending=False)
+    return pd.DataFrame({"what the cleaning did": [describe_rule(r) for r in p["rule"]], "rule": p["rule"].to_numpy(), "action": p["action"].to_numpy(), "count": [f"{int(n):,}" for n in p["count"]]})
+
+
+NO_FLOOR = ("bank_net_usd",)
+
+
+def forecast_chart_frames(fc: pd.DataFrame, hist: pd.DataFrame | None, series: str) -> tuple:
+    """(history, forecast) for one series: the last 28 days of actuals and the forecast with its band; the lower band is clipped at 0 for count and amount series (not for net bank cash)."""
+    f = forecast_frame(fc, series).copy()
+    f["date"] = pd.to_datetime(f["target_date"])
+    if series not in NO_FLOOR:
+        f["lo"] = f["lo"].clip(lower=0)
+        f["pred"] = f["pred"].clip(lower=0)
+    h = pd.DataFrame(columns=["date", "actual"])
+    if hist is not None and len(hist):
+        h = hist[hist["series"] == series].sort_values("day").tail(28)
+        h = pd.DataFrame({"date": pd.to_datetime(h["day"]), "actual": h["actual"].astype(float)})
+    return h.reset_index(drop=True), f.reset_index(drop=True)
 
 
 def recon_view(layers: pd.DataFrame, m: dict) -> dict:

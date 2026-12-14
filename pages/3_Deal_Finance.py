@@ -63,7 +63,7 @@ with tabs[0]:
         c[3].metric("Summed gross margin (USD), a fragile total", f"{t['gross_margin']:,.0f}")
         if t["changed_by_withholding"]:
             st.caption(f"{t['changed_by_withholding']} deals have a different margin because of the withheld postings.")
-    st.caption(res.get("portfolio_totals", {}).get("text", ""))
+    st.warning(res.get("portfolio_totals", {}).get("text", ""))
     st.dataframe(dt, width="stretch", hide_index=True)
 
 with tabs[1]:
@@ -79,7 +79,7 @@ with tabs[1]:
             st.caption("A negative netback means the cost lines in this run are large compared with the sale lots: remaining data damage in the cleaned costs, not a trading result.")
         wf = V.waterfall(d)
         lo, hi = min(wf["start"].min(), wf["end"].min()), max(wf["start"].max(), wf["end"].max())
-        colour = alt.Color("colour:N", scale=alt.Scale(domain=["booked/final", "decrease", "increase"], range=["#4f81bd", "#c0504d", "#7a9a3a"]), legend=alt.Legend(title=None))
+        colour = alt.Color("colour:N", scale=alt.Scale(domain=["booked/final", "decrease", "increase", "no change"], range=["#4f81bd", "#c0504d", "#7a9a3a", "#9e9e9e"]), legend=alt.Legend(title=None))
         base = alt.Chart(wf).encode(x=alt.X("step:N", sort=None, title=None, axis=alt.Axis(labelAngle=-45)))
         bars = base.mark_bar().encode(y=alt.Y("start:Q", scale=alt.Scale(domain=[min(0, lo) - 1, hi + 1]), title="USD per tonne"), y2="end:Q", color=colour, tooltip=["step", "delta", "end"])
         labels = base.mark_text(dy=-6, fontSize=11).encode(y="end:Q", text="label:N")
@@ -105,8 +105,8 @@ with tabs[1]:
 
 with tabs[2]:
     st.subheader("Defect profile of this run (what the cleaning changed or flagged)")
-    prof = fsrc.table(src, "dq_profile")
-    st.dataframe(prof.sort_values("count", ascending=False) if len(prof) else prof, hide_index=True, width="stretch")
+    prof = V.profile_display(fsrc.table(src, "dq_profile"))
+    st.dataframe(prof, hide_index=True, width="stretch", height=min(36 * (len(prof) + 1) + 4, 620))
     q = fsrc.table(src, "review_queue")
     st.subheader("Review queue by kind")
     st.dataframe(V.queue_kinds(q), hide_index=True, width="stretch")
@@ -123,10 +123,11 @@ with tabs[2]:
 
 with tabs[3]:
     rv = V.recon_view(fsrc.table(src, "recon_layers").drop(columns=["top_break_reasons"], errors="ignore"), m)
-    st.dataframe(rv["layers"], hide_index=True, width="stretch")
+    st.dataframe(V.recon_layers_display(rv["layers"]), hide_index=True, width="stretch")
     if rv["gl_allowed"]:
         st.write(rv["gl_text"])
-        st.dataframe(fsrc.table(src, "recon_to_gl_items"), hide_index=True, width="stretch")
+        st.write(res.get("recon_gl_note", {}).get("text", ""))
+        st.dataframe(V.recon_items_display(fsrc.table(src, "recon_to_gl_items")), hide_index=True, width="stretch")
     else:
         st.info(rv["gl_text"])
 
@@ -141,8 +142,17 @@ with tabs[4]:
         pick = st.selectbox("Series", names)
         f = V.forecast_frame(fc, pick)
         st.write(V.forecast_explain(fc, pick))
-        st.line_chart(f.set_index("target_date")[["pred", "lo", "hi"]].astype(float))
-        st.dataframe(f, hide_index=True, width="stretch")
+        hist, fcf = V.forecast_chart_frames(fc, fsrc.table(src, "forecast_history"), pick)
+        if hist.empty:
+            st.caption("The last 28 days of actuals are not in this run's tables; only the forecast is shown.")
+        band = alt.Chart(fcf).mark_area(opacity=0.25, color="#4f81bd").encode(x=alt.X("date:T", title=None), y=alt.Y("lo:Q", title="value"), y2="hi:Q")
+        line_f = alt.Chart(fcf).mark_line(strokeDash=[5, 3], color="#4f81bd").encode(x="date:T", y="pred:Q", tooltip=["date:T", "pred:Q", "lo:Q", "hi:Q"])
+        layers = [band, line_f]
+        if not hist.empty:
+            layers.insert(0, alt.Chart(hist).mark_line(color="#333333").encode(x="date:T", y="actual:Q", tooltip=["date:T", "actual:Q"]))
+        st.altair_chart(alt.layer(*layers), width="stretch")
+        st.caption("Black line: the last 28 days of actuals (first release). Dashed line: the forecast. Shaded band: the 80% interval; its lower edge is clipped at 0 for count and amount series.")
+        st.dataframe(fcf[["target_date", "pred", "lo", "hi", "model", "interval_basis"]], hide_index=True, width="stretch")
         if pick == "inv_paid_amount":
             st.write("Cash timing is explained down to the invoice: the model expects each open invoice to be paid on a day drawn from the vendor's own payment-delay history (or all vendors if the vendor has too few). Open invoices are listed on the Exposure and Cash tab.")
     fr = res.get("forecast", {})
@@ -172,6 +182,7 @@ with tabs[6]:
     banner()
     op = fsrc.table(src, "open_invoices")
     st.subheader("Open invoices by vendor and age (USD)")
+    st.caption(W.LOOKALIKES)
     st.dataframe(V.open_by_vendor(op), hide_index=True, width="stretch")
     st.subheader("Vendor name variants not yet resolved")
     st.caption("Name variants not yet resolved are listed separately.")

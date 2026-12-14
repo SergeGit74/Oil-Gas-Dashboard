@@ -70,3 +70,13 @@ def test_readme_headline_numbers_come_from_the_results_file():
         assert float(p) in pct, p
     assert "459m of 505m = 0.91" in sec and RES["anomaly_impact"]["with_r8"] in sec
     assert "KNOWN_GAPS" in readme and "[TODO" in readme
+
+
+def test_readme_says_which_numbers_are_fresh_and_explains_the_tolerance_once():
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    heading = [ln for ln in readme.splitlines() if ln.startswith("## The three headline results")][0]
+    assert "16 synthetic worlds pooled" in heading and "development" in heading and "71-73" in heading and "51-53" in heading
+    assert "fresh seeds 41-43" in readme and "about 0.70 in each world" in readme
+    assert readme.count("25 cents a tonne") == 1
+    for todo in ("[TODO: demo URL]", "[TODO: video URL]", "[TODO: confirm the wording]", "[TODO: your name, and a link to LinkedIn or your portfolio]"):
+        assert todo in readme

@@ -26,7 +26,7 @@ import make_finance_snapshot as snap  # noqa: E402
 COMPONENTS = {"price": -2.25, "fx": -0.8, "freight": -4.3, "demurrage": -2.2, "reallocation": -0.5, "other": 0.0}
 
 
-def make_run(base: Path, run_id="RUN1", published=True, finished=None, closes=False, n_withheld=3):
+def make_run(base: Path, run_id="RUN1", published=True, finished=None, closes=False, n_withheld=3, gl_allowed=False):
     run = base / "runs" / run_id
     run.mkdir(parents=True)
     resid = 0.0 if closes else 1.7
@@ -34,13 +34,13 @@ def make_run(base: Path, run_id="RUN1", published=True, finished=None, closes=Fa
     ev = {k: {"status": s, "detail": "d", "rows": {}} for k, s in (("price", V_status("price")), ("fx", V_status("fx")), ("freight", V_status("freight")), ("demurrage", V_status("demurrage")), ("reallocation", V_status("reallocation")), ("other", V_status("other")))}
     m = {"run_id": run_id, "desk_day": "2026-10-22", "code_version": "abc1234", "config_hash": "h", "seed": 1, "status": "published", "finished_at": finished or dt.datetime.now(dt.timezone.utc).isoformat(),
          "walk": {"status": "computed", "deals": [{"deal_id": "DL-1", "entry_netback": 14.0, "final_netback": final, "components": COMPONENTS, "residual": resid, "closes": closes, "evidence": ev}]},
-         "withheld": {"n_withheld": n_withheld}, "recon_to_gl": {"dashboard_allowed": False, "dashboard_text": "not informative: unexplained share 30% of the gross difference is above the 10% limit"}}
+         "withheld": {"n_withheld": n_withheld}, "recon_to_gl": {"dashboard_allowed": gl_allowed, "dashboard_text": "reconciliation to the GL: unexplained share 4.7% of the gross difference" if gl_allowed else "not informative: unexplained share 30% of the gross difference is above the 10% limit"}}
     (run / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
     pnl = pd.DataFrame({"deal_id": ["DL-1", "DL-2"], "state": ["open", "closed"], "quantity_mt": [100.0, 200.0], "revenue": [1e6, 2e6], "purchase_cost": [9e5, 1.8e6], "total_cost": [1e5, 1e5], "gross_margin": [1e4, 1e5], "margin_per_tonne": [100.0, 500.0]})
     pnl.to_parquet(run / "pnl_snapshot_2026-10-22_v1.parquet", index=False)
     pnl.assign(gross_margin=[2e4, 1e5]).to_parquet(run / "deal_pnl_view.parquet", index=False)
     pd.DataFrame({"layer": ["trade_terminal"], "link_type": ["L1"], "population": [10], "matched": [8], "pending": [1], "open": [1], "scan_only_unrecovered": [0], "fan_out_one_to_one": [0], "repeated_pairs_dropped": [0], "top_break_reasons": ["{}"]}).to_parquet(run / "recon_layers.parquet", index=False)
-    pd.DataFrame({"item": ["unexplained"], "amount_usd": [1.0], "count": [1]}).to_parquet(run / "recon_to_gl_items.parquet", index=False)
+    pd.DataFrame({"item": ["unexplained"], "amount_usd": [-19800000000.0], "count": [1]}).to_parquet(run / "recon_to_gl_items.parquet", index=False)
     rows = [{"series": "inv_count", "model": "mean28", "origin_date": "2026-10-22", "target_date": f"2026-10-{23 + k}", "step": k + 1, "pred": 10.0, "lo": 5.0, "hi": 15.0, "interval_basis": "realised_errors", "selected": True, "explain": json.dumps({"method": "mean28", "summary": "average of the last 28 days"})} for k in range(7)]
     rows += [dict(rows[0], series="inv_paid_amount", model="cash_timing", selected=False, step=k + 1, target_date=f"2026-10-{23 + k}", pred=100.0 * (k + 1), lo=None, hi=None, interval_basis="none") for k in range(7)]
     pd.DataFrame(rows).to_parquet(run / "forecasts.parquet", index=False)
@@ -49,7 +49,9 @@ def make_run(base: Path, run_id="RUN1", published=True, finished=None, closes=Fa
     pd.DataFrame({"item_id": ["R1", "R2", "R3"], "run_id": run_id, "kind": ["name", "name", "scale"], "table": "t", "source_id": "s", "field": "f", "current": ["ACME SHIPPING", "ACME SHIPPING", "100"], "proposed": ["Acme Shipping", "Acme Shipping", "1"], "reason": "r", "confidence": [0.9, 0.8, 0.6],
                   "priority": [1.0, 1.0, 1.0], "evidence": "{}", "status": "open"}).to_parquet(run / "review_queue.parquet", index=False)
     pd.DataFrame({"vendor": ["V1", "V1 Co."], "vendor_resolved": [True, False], "deal_id": ["DL-1", "DL-1"], "service": ["Freight", "Freight"], "invoice_no": ["I1", "I2"], "invoice_date": ["2026-09-01", "2026-09-02"], "amount_usd": [1000.0, 500.0], "age_days": [51, 50]}).to_parquet(run / "open_invoices.parquet", index=False)
-    pd.DataFrame({"rule": ["ids.repair"], "action": ["repair"], "count": [4]}).to_parquet(run / "dq_profile.parquet", index=False)
+    pd.DataFrame({"rule": ["ids.group", "link.L4", "weird.rule"], "action": ["repair", "link", "flag"], "count": [4, 12345, 2]}).to_parquet(run / "dq_profile.parquet", index=False)
+    days = pd.date_range("2026-09-01", periods=40).strftime("%Y-%m-%d")
+    pd.DataFrame([(sname, d, float(i)) for sname in ("inv_count", "inv_paid_amount") for i, d in enumerate(days)], columns=["series", "day", "actual"]).to_parquet(run / "forecast_history.parquet", index=False)
     registry.upsert("finance_runs", {"run_id": run_id, "desk_date": "2026-10-22", "status": "published" if published else "gate_failed", "published": published}, base / "registry")
     if published:
         registry.set_latest(run_id, base / "registry")
@@ -174,7 +176,7 @@ def test_waterfall_adds_up_and_the_status_words_are_the_three_defined_ones():
     assert wf.iloc[0]["step"] == "Entry netback (booked)" and wf.iloc[-1]["step"] == "Final netback" and wf.iloc[-2]["step"] == "Unexplained"
     tot = wf[wf["kind"] == "total"]
     assert list(tot["step"]) == ["Entry netback (booked)", "Final netback"] and (tot["start"] == 0).all() and (tot["end"] - tot["start"]).abs().min() > 1.0   # the end bars have height
-    assert list(tot["label"]) == [f"{deal['entry_netback']:.2f}", f"{deal['final_netback']:.2f}"] and set(wf[wf["kind"] == "step"]["label"].str[0]) <= {"+", "-"}
+    assert list(tot["label"]) == [f"{deal['entry_netback']:.2f}", f"{deal['final_netback']:.2f}"] and set(wf[wf["kind"] == "step"]["label"].str[0]) <= {"+", "-", "0"}
     assert abs(wf["delta"].sum() + deal["entry_netback"] - deal["final_netback"]) < 1e-9
     assert "does not add up" in V.walk_sentence(deal) and "closes" not in V.walk_sentence(deal) and not V.adds_up(deal)
     assert V.adds_up(dict(deal, residual=0.2)) and "adds up (residual" in V.walk_sentence(dict(deal, residual=0.2))
@@ -251,3 +253,60 @@ def test_portfolio_metrics_are_not_truncated_text_and_the_sort_is_stated_in_a_ca
     assert not at.exception
     assert all(len(str(m.value)) <= 24 for m in at.metric), [m.value for m in at.metric]
     assert "sorted by revenue (largest first)" in rendered(at)
+
+
+def test_zero_steps_are_grey_with_a_plain_zero_label():
+    deal = {"deal_id": "D", "entry_netback": 14.0, "final_netback": 6.0, "components": {"price": -3.0, "fx": -0.8, "freight": -1.5, "demurrage": -2.2, "reallocation": -0.5, "other": 0.0}, "residual": -7e-15, "closes": True}
+    wf = V.waterfall(deal)
+    for step in ("Other", "Unexplained"):
+        r = wf[wf["step"] == step].iloc[0]
+        assert r["colour"] == "no change" and r["label"] == "0.00"
+    assert wf[wf["step"] == "Price"].iloc[0]["colour"] == "decrease" and wf[wf["step"] == "Final netback"].iloc[0]["colour"] == "booked/final"
+    assert wf[wf["step"] == "Price"].iloc[0]["label"] == "-3.00"
+    assert "increase" == V.waterfall(dict(deal, components={"price": 1.0}, residual=0.0)).iloc[1]["colour"]
+
+
+def test_reconciliation_tables_are_formatted_and_zero_columns_hidden():
+    layers = pd.DataFrame({"layer": ["a"], "link_type": ["L1"], "population": [10], "matched": [8], "scan_only_unrecovered": [0], "fan_out_one_to_one": [0], "repeated_pairs_dropped": [0]})
+    assert list(V.recon_layers_display(layers).columns) == ["layer", "link_type", "population", "matched"]
+    assert "repeated_pairs_dropped" in V.recon_layers_display(layers.assign(repeated_pairs_dropped=[2])).columns
+    items = pd.DataFrame({"item": ["unbooked_purchase_cost"], "amount_usd": [-21739090000.0], "count": [1512]})
+    d = V.recon_items_display(items)
+    assert list(d.columns) == ["item", "amount (USD million)", "rows"] and d.iloc[0]["amount (USD million)"] == "-21,739.1" and d.iloc[0]["rows"] == "1,512"
+
+
+def test_defect_profile_has_plain_language_and_unknown_rules_point_to_the_docs():
+    p = V.profile_display(pd.DataFrame({"rule": ["link.L4", "ids.group", "std.date", "names.master", "x.unknown"], "action": ["link", "repair", "standardise", "repair", "flag"], "count": [2565, 850, 929, 1695, 3]}))
+    assert list(p.columns) == ["what the cleaning did", "rule", "action", "count"]
+    text = dict(zip(p["rule"], p["what the cleaning did"]))
+    assert text["link.L4"] == "link: bank line to ERP posting" and text["ids.group"] == "repair or derive an id by group vote"
+    assert text["names.master"] == "replace a name variant by its master name" and text["std.date"] == "standardise a date" and text["x.unknown"] == "see docs/FINANCE_MODEL.md"
+    assert p.iloc[0]["count"] == "2,565" or p.iloc[0]["count"] == "2,565"
+    assert list(p["count"])[0] == "2,565"
+
+
+def test_forecast_frames_show_28_days_of_history_and_clip_the_band_at_zero():
+    fc = pd.DataFrame({"series": "inv_count", "model": "m", "origin_date": "d", "target_date": [f"2026-10-{i:02d}" for i in range(1, 8)], "step": range(1, 8), "pred": 1.0, "lo": -5.0, "hi": 9.0, "interval_basis": "x", "selected": True, "explain": "{}"})
+    hist = pd.DataFrame([("inv_count", d, 1.0) for d in pd.date_range("2026-08-01", periods=40).strftime("%Y-%m-%d")] + [("other", "2026-09-01", 9.0)], columns=["series", "day", "actual"])
+    h, f = V.forecast_chart_frames(fc, hist, "inv_count")
+    assert len(h) == 28 and h["date"].max() == pd.Timestamp("2026-09-09") and (f["lo"] >= 0).all() and f["hi"].eq(9.0).all()
+    _, g = V.forecast_chart_frames(fc.assign(series="bank_net_usd"), hist, "bank_net_usd")
+    assert (g["lo"] == -5.0).all()
+    h2, _ = V.forecast_chart_frames(fc, None, "inv_count")
+    assert h2.empty
+
+
+def test_page_has_the_warning_the_recon_unit_the_rule_text_and_the_lookalike_caption(tmp_path, monkeypatch):
+    base = tmp_path / "out"
+    make_run(base, gl_allowed=True)
+    snap.build(base, tmp_path / "snap")
+    monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(tmp_path / "snap"))
+    monkeypatch.setattr("deal_finance.settings.output_dir", lambda: tmp_path / "none")
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert not at.exception
+    assert any("totals move with a few damaged deals" in w.value.lower() for w in at.warning)
+    text = rendered(at)
+    assert "amount (usd million)" in text and "-19,800.0" in text and "exists by design" in text and "-19.8bn cleaned and -20.0bn clean" in text
+    assert "link: bank line to erp posting" in text and "see docs/finance_model.md" in text and "12,345" in text
+    assert "distinct entities by design" in text and "cobalt strait shipping and cobalt straits shipping" in text
+    assert "last 28 days of actuals" in text
