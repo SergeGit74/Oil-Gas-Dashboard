@@ -14,3 +14,27 @@ metrics_file: metrics.yaml
 market_assumptions_file: market_assumptions.yaml
 vocabulary_file: vocabulary.yaml
 known_houses_file: known_trading_houses.yaml
+# Phase 6 publish gate. FROZEN (docs/VERIFICATION_LOG.md row 59) before the first refresh was run; pinned by tests/finance/test_fin_gate_config.py.
+# SYNTHETIC. The floors come from the measured Phase 3 reconciliation layers (realistic, last day, pooled over the dev worlds): trade-terminal L1 0.81,
+# invoice-ERP L3 0.78, ERP-bank L4 0.66 (trade-invoice L2a 0.47 is freight only and is reported, not gated). Each floor is about 0.20 below the measured figure.
+# A passing gate means the data is STRUCTURALLY sound (keys, control totals, as-of regression, reconciliation floor, valid outputs); it does NOT mean every walk closes.
+pipeline:
+  fx:
+    seed: 7                      # the independent reference FX table the Phase 3-5 evaluations used
+    span_days: 900               # from the history start; fixed, because the walk is rescaled to its last day
+  stages: [batch, quality, canonical, reconciliation, pnl, forecast, anomaly, checks, gate, publish]
+  catch_up_max_days: 7           # more missed days than this: the state table is rebuilt by a full run instead of daily deltas
+  basis: v1
+  gate:
+    reconciliation_floor:        # matched (auto links) share of the layer's population, from the last row of the layer table
+      L1: 0.60
+      L3: 0.55
+      L4: 0.45
+    reconciliation_min_population: 20     # below this the layer is reported and not gated (an early world has too few records to judge)
+    max_fan_out_one_to_one: 0             # measured 0 on every Phase 3 world
+    max_uniqueness_repeats: 0             # the as-of frames must have unique keys
+    require_snapshot_regression: true     # pnl_as_of(T) on frames cut at T equals the stored snapshot
+    require_no_future_data: true
+    require_bridge_ran: true              # the TERM-0001 walk residual is REPORTED in the manifest; it is not a pass/fail condition (it closes in few worlds)
+    require_recon_to_gl_ran: true         # reported, with dashboard_allowed; not a pass/fail condition
+    require_schema_valid_outputs: true
