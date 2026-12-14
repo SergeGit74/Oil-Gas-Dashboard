@@ -16,6 +16,7 @@ rules:
   r6_duplicates: {window_days: 5, quantity_tolerance_rel: 0.005, rate_tolerance_rel: 0.01}
   r7_reallocation: {window_days: 2, amount_tolerance_rel: 0.001}
   r8_related_party: {related_parties: [Tamarind Strait Petroleum], tolerance_rel: 0.05}
+  r9_payment_timing: {min_vendor_payments: 20, early_percentile: 0.02, aged_dispute_factor: 1.5, aged_dispute_min_days: 45, second_payment_window_days: 10, amount_tolerance_rel: 0.005, unmatched_tolerance_rel: 0.02, unmatched_min_usd: 10000}
   statistical: {modified_z_threshold: 3.5, class_level_factor: 30, class_level_min_usd: 1000000}
 acceptance:                          # scored on dev while designing, then ONCE on the fresh seeds 71, 72, 73 (realistic profile = the rules; stress is reported)
   R1_x1000: {recall_min: 0.80, false_flag_share_max: 0.05, scored_against: "mess truth scale_1000 cells in invoice and ERP amounts still wrong in the cleaned state; flags on cells the cleaning already repaired are reported, not counted as false"}

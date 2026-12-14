@@ -19,6 +19,10 @@ REASON = {
     "duplicate_trade": "The trade repeats another trade",
     "net_zero_reallocation": "A cost is moved between deals and nets to zero",
     "related_party_off_market": "A related-party trade is priced away from the market",
+    "early_payment": "The invoice was paid much sooner than this vendor is usually paid",
+    "aged_dispute": "The invoice has been disputed for longer than invoices of this vendor are normally open",
+    "second_payment": "A payment repeats an earlier payment to the same counterparty on the same deal",
+    "payment_without_posting": "A payment matches no invoice of the deal",
 }
 
 

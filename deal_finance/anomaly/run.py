@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from deal_finance.anomaly import rules, rules2, statistical
+from deal_finance.anomaly import rules, rules2, rules3, statistical
 from deal_finance.anomaly.unify import unify
 from deal_finance.pnl.canonical import Canonical
 from deal_finance.settings import load_yaml
@@ -39,6 +39,12 @@ def detect(frames: dict, prices: pd.DataFrame, T, fx, run_id: str = "p5", cfg: d
         parts.append(rules2.r7_reallocation(erp, cfg))
     if on("r8"):
         parts.append(rules2.r8_related_party(tr, prices, cfg))
+    if on("r9"):
+        iv = frames["invoices"]
+        iv = iv[iv["recorded_at"] <= pd.Timestamp(T).date()]
+        bk = frames["bank"]
+        bk = bk[bk["recorded_at"] <= pd.Timestamp(T).date()]
+        parts.append(rules3.r9_payment_timing(iv, bk, cfg, T, tr))
     if on("stat"):
         parts.append(statistical.stat_rate_vs_vendor(inv, cfg))
         parts.append(statistical.stat_class_level(inv, erp, cfg, fx, T))
