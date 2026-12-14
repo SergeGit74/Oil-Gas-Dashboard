@@ -766,3 +766,9 @@ Code `deal_finance/anomaly/` (R1-R9, statistical, unify, the withheld-flag view)
 - R9 (payment and timing) is unscored; the injection harness finds 10 of 10 designed cases (labelled recall of cases the author designed). The Isolation Forest ablation found nothing the rules missed (dev only). The detectors never read the truth (test).
 - 4a diagnostic: withholding R1-flagged postings brings the mean error with 4a on to or below the 4a-off level in 11 of 12 world-days, but most of that is the withholding itself and 4a still adds error on stress; the switch stays OFF.
 
+
+## Phase 6: the finance refresh job on the scheduler (built; SYNTHETIC)
+
+One extra APScheduler job runs `jobs/run_finance_refresh.py` as a subprocess (timeout `FINANCE_REFRESH_TIMEOUT_MIN`, default 20), gated by `FINANCE_ENABLED` (default off). Original code touched: two lines in `jobs/scheduler.py`. Operator notes: `docs/FINANCE_SCHEDULER.md`.
+Measured on a 30-day replay (realistic profile, seed 81, 300 rows a day, 30-day baseline, one world, the child run in-process by the replay harness): all 30 refreshes published; total 152-357 s (median 262 s), full quality run 72-225 s, reconciliation 20-44 s, P&L and bridge 16-39 s, forecasts 4-35 s, anomaly detection 30-67 s, peak working set 489 MB. The TERM-0001 walk closed on every day of this world.
+The first replay used daily-delta quality: the frozen gate failed on 10 of 23 days (duplicated one-to-one L1 links across days), so the refresh now runs a full quality run each day while the last full run took at most 480 s (log rows 59-60). A passing gate means structurally sound data, not that every walk closes. Finance is not shown in the dashboard's source-health list (that needs an original-file edit that was not approved).

@@ -17,10 +17,10 @@ BAD = ("failed", "degraded")
 
 
 def streak(rows) -> int:
-    """Consecutive bad statuses at the head of `rows` (newest first). Skipped and success rows end the streak, except 'skipped' which is neutral."""
+    """Consecutive bad statuses at the head of `rows` (newest first). Success ends the streak; 'skipped' and the daily 'stale' rows are neutral."""
     n = 0
     for r in rows:
-        if r["status"] == "skipped":
+        if r["status"] == "skipped" or str(r.get("detail", "")).startswith("stale"):
             continue
         if r["status"] in BAD:
             n += 1

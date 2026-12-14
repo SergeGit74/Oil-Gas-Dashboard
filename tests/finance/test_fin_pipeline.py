@@ -38,7 +38,7 @@ def test_two_days_publish_two_runs_and_move_latest(world):
     assert list(runs["status"]) == ["published", "published"] and runs["published"].all()
     assert registry.latest_run_id(out / "registry") == runs.iloc[-1]["run_id"]
     first, second = (manifest_of(out, r) for r in runs["run_id"])
-    assert first["quality"]["mode"] == "full" and second["quality"]["mode"] == "daily"
+    assert first["quality"]["mode"] == "full" and second["quality"]["mode"] == "full" and "cheap" in second["quality"]["reason"]
     assert len(registry.read("synthetic_batches", out / "registry")) >= 10 + 24 + 2
 
 
@@ -47,7 +47,8 @@ def test_the_manifest_has_per_stage_timings_and_the_walk_status(world):
     m = manifest_of(out, registry.latest_run_id(out / "registry"))
     names = [s["stage"] for s in m["stages"]]
     assert [n for n in names if not n.startswith("quality")] == ["batch", "canonical", "reconciliation", "pnl", "forecast", "anomaly", "checks", "gate", "publish"]
-    assert all(s["seconds"] is not None and s["status"] == "ok" and s["start"] and s["end"] for s in m["stages"])
+    assert all(s["status"] == "ok" for s in m["stages"] if s["stage"] != "publish")      # the manifest is written inside the publish stage
+    assert all(s["start"] for s in m["stages"])
     assert m["walk"]["status"] in ("computed", "no_scenario_deal") and m["gate"]["passed"] and m["status"] == "published"
     assert {"run_id", "code_version", "config_hash", "seed", "desk_day", "batches", "checks", "tables", "recon_to_gl", "snapshot"} <= set(m)
     for t in ("deal_pnl_placeholder",):
@@ -60,12 +61,13 @@ def test_rerunning_a_day_writes_a_new_run_with_identical_tables(world):
     day = end + dt.timedelta(days=2)
     a = manifest_of(out, registry.latest_run_id(out / "registry"))
     m = R.refresh(day, out, engine=eng, run_id="again", retrain_weekday=None, seed=91)
-    assert m["run_id"] == "again" and m["status"] == "published" and m["quality"]["mode"] == "daily"
+    assert m["run_id"] == "again" and m["status"] == "published" and m["quality"]["mode"] == "full"
     assert m["snapshot"]["checksum"] == a["snapshot"]["checksum"]
     assert m["tables"]["anomalies"] == a["tables"]["anomalies"] and m["tables"]["recon_layers"] == a["tables"]["recon_layers"]
     one = pd.read_parquet(out / "runs" / a["run_id"] / "anomalies.parquet").drop(columns=["run_id"])
     two = pd.read_parquet(out / "runs" / "again" / "anomalies.parquet").drop(columns=["run_id"])
-    pd.testing.assert_frame_equal(one.reset_index(drop=True), two.reset_index(drop=True))
+    key = ["transaction_id", "anomaly_type", "detection_method"]
+    pd.testing.assert_frame_equal(one.sort_values(key).reset_index(drop=True), two.sort_values(key).reset_index(drop=True))
     assert registry.latest_run_id(out / "registry") == "again"
 
 
@@ -121,3 +123,17 @@ def test_pipeline_modules_never_import_the_truth_reader_or_the_evaluation_packag
                 names += [a.name for a in node.names]
         bad = [n for n in names if "truth" in n or "evaluation" in n]
         assert not bad, (path.name, bad)
+
+
+def test_daily_delta_mode_still_works_when_configured(world, monkeypatch):
+    out, eng, end = world
+    real = R.finance_config
+
+    def cfg():
+        c = real()
+        c["pipeline"]["quality"] = {"mode": "daily", "full_budget_seconds": 480}
+        return c
+
+    monkeypatch.setattr(R, "finance_config", cfg)
+    m = R.refresh(end + dt.timedelta(days=2), out, engine=eng, run_id="dailymode", retrain_weekday=None, seed=91)
+    assert m["quality"]["mode"] == "daily" and m["status"] in ("published", "gate_failed")

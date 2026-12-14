@@ -65,8 +65,9 @@ def test_flag_on_adds_the_finance_job_without_changing_the_others(monkeypatch):
     assert (fin[1]["trigger"], fin[1]["hour"], fin[1]["minute"]) == ("cron", 5, 20)
     d = FakeScheduler()
     sched.register_jobs(d, "deployment", "Asia/Dubai", [6, 18])
-    assert ids(d) == ["deployment_cycle", "finance_refresh"]
-    assert d.jobs[1]["minute"] == 5 and d.jobs[1]["hour"] == "6,18" and d.jobs[1]["timezone"] == "Asia/Dubai"
+    assert sorted(ids(d)) == ["deployment_cycle", "finance_refresh"]
+    fj = [j for j in d.jobs if j["id"] == "finance_refresh"][0]
+    assert fj["minute"] == 5 and fj["hour"] == "6,18" and fj["timezone"] == "Asia/Dubai"
 
 
 def test_demo_mode_and_a_bad_setting_register_nothing(monkeypatch):
