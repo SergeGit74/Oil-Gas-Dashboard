@@ -1,0 +1,176 @@
+{
+ "day": "2026-10-22",
+ "cleaned": {
+  "deals": 512,
+  "median_margin_per_tonne": 8.663884192730347,
+  "states": {
+   "estimated_final": 500,
+   "provisional": 9,
+   "final": 3
+  },
+  "total_revenue": 20703001962.0,
+  "total_purchase_cost": 19794260088.0,
+  "total_margin": -710388169.3188423,
+  "share_negative_margin": 0.205078125,
+  "scenario": {
+   "deal_id": "DL-1111",
+   "entry_netback": -137.3525,
+   "final_netback": -147.40666666666667,
+   "components": {
+    "price": -2.25,
+    "fx": -0.8,
+    "freight": -4.304166666666666,
+    "demurrage": -2.2,
+    "reallocation": -0.5,
+    "other": -0.0
+   },
+   "residual": -7.105427357601002e-15,
+   "quantity_mt": 120000.0,
+   "purchase_quantity_mt": 150000.0,
+   "quantity_conflict": true
+  },
+  "recon_to_gl": {
+   "operational_pnl": -710388169.3188423,
+   "gl_pnl": 16728247870.725517,
+   "difference": -17438636040.04436,
+   "unexplained_share": 0.04655604533423321,
+   "dashboard_allowed": true,
+   "items": {
+    "unbooked_purchase_cost": [
+     -19794260088.0,
+     505
+    ],
+    "revenue_not_yet_posted": [
+     4126902583.0,
+     158
+    ],
+    "revenue_price_change_after_posting": [
+     50754469.00000003,
+     340
+    ],
+    "invoice_not_yet_posted": [
+     -5233931.62,
+     97
+    ],
+    "gl_open_accrual": [
+     2268397.5994686102,
+     6
+    ],
+    "offsetting_deal_assignment": [
+     -378611.95337226195,
+     193
+    ],
+    "value_damage_excluded": [
+     -274362543.9094186,
+     65
+    ],
+    "gl_postings_without_deal": [
+     -343242311.8873539,
+     178
+    ],
+    "fx_rows_deal_unresolved": [
+     -0.0,
+     0
+    ],
+    "translation_and_rounding": [
+     -8474.775649726032,
+     69
+    ],
+    "unexplained": [
+     -1201075527.4980342,
+     1012
+    ]
+   }
+  }
+ },
+ "clean_world": {
+  "deals": 514,
+  "median_margin_per_tonne": 8.820973639952687,
+  "states": {
+   "estimated_final": 504,
+   "provisional": 10
+  },
+  "total_revenue": 20774101666.0,
+  "total_purchase_cost": 19992337937.0,
+  "total_margin": 293956494.5805327,
+  "share_negative_margin": 0.1614785992217899,
+  "scenario": {
+   "deal_id": "DL-1111",
+   "entry_netback": 14.0,
+   "final_netback": 6.0,
+   "components": {
+    "price": -3.0,
+    "fx": -0.8,
+    "freight": -1.5,
+    "demurrage": -2.2,
+    "reallocation": -0.5,
+    "other": -0.0
+   },
+   "residual": 0.0,
+   "quantity_mt": 120000.0,
+   "purchase_quantity_mt": 120000.0,
+   "quantity_conflict": false
+  },
+  "recon_to_gl": {
+   "operational_pnl": 293956494.5805327,
+   "gl_pnl": 18364968447.807423,
+   "difference": -18071011953.22689,
+   "unexplained_share": 0.007200688589708099,
+   "dashboard_allowed": true,
+   "items": {
+    "unbooked_purchase_cost": [
+     -19992337937.0,
+     514
+    ],
+    "revenue_not_yet_posted": [
+     2015390460.0,
+     72
+    ],
+    "revenue_price_change_after_posting": [
+     96337269.00000003,
+     383
+    ],
+    "invoice_not_yet_posted": [
+     -961813.03,
+     8
+    ],
+    "gl_open_accrual": [
+     0.0,
+     0
+    ],
+    "offsetting_deal_assignment": [
+     0.0,
+     0
+    ],
+    "value_damage_excluded": [
+     -28904415.046168588,
+     47
+    ],
+    "gl_postings_without_deal": [
+     -0.0,
+     0
+    ],
+    "fx_rows_deal_unresolved": [
+     -0.0,
+     0
+    ],
+    "translation_and_rounding": [
+     -0.04908100736565757,
+     90
+    ],
+    "unexplained": [
+     -160535517.10164052,
+     960
+    ]
+   }
+  }
+ },
+ "deals_in_both": 510,
+ "share_within_0.25": 0.7372549019607844,
+ "within_count": 376,
+ "median_abs_error_usd_t": 0.0,
+ "median_margin_per_tonne_clean_matched": 8.851657639556882,
+ "median_margin_per_tonne_cleaned_matched": 8.663884192730347,
+ "deals_only_in_cleaned": 2,
+ "deals_only_in_clean": 4
+}
