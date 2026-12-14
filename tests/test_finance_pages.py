@@ -1,0 +1,209 @@
+# ruff: noqa: E501
+"""Phase 7: the Deal Finance page, its views, the snapshot builder. No network, no paid call, no DuckDB, no jobs.*. A tiny hand-made run stands in for a real one."""
+import datetime as dt
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pandas as pd
+import pytest
+from streamlit.testing.v1 import AppTest
+
+import config
+import finance_source as fsrc
+from deal_finance import registry
+from finance_views import views as V
+from finance_views import wording as W
+
+ROOT = Path(__file__).resolve().parents[1]
+PAGE = str(ROOT / "pages" / "3_Deal_Finance.py")
+sys.path.insert(0, str(ROOT / "scripts"))
+import make_finance_snapshot as snap  # noqa: E402
+
+COMPONENTS = {"price": -2.25, "fx": -0.8, "freight": -4.3, "demurrage": -2.2, "reallocation": -0.5, "other": 0.0}
+
+
+def make_run(base: Path, run_id="RUN1", published=True, finished=None, closes=False, n_withheld=3):
+    run = base / "runs" / run_id
+    run.mkdir(parents=True)
+    resid = 0.0 if closes else 1.7
+    final = 14.0 + sum(COMPONENTS.values()) + resid
+    ev = {k: {"status": s, "detail": "d", "rows": {}} for k, s in (("price", V_status("price")), ("fx", V_status("fx")), ("freight", V_status("freight")), ("demurrage", V_status("demurrage")), ("reallocation", V_status("reallocation")), ("other", V_status("other")))}
+    m = {"run_id": run_id, "desk_day": "2026-10-22", "code_version": "abc1234", "config_hash": "h", "seed": 1, "status": "published", "finished_at": finished or dt.datetime.now(dt.timezone.utc).isoformat(),
+         "walk": {"status": "computed", "deals": [{"deal_id": "DL-1", "entry_netback": 14.0, "final_netback": final, "components": COMPONENTS, "residual": resid, "closes": closes, "evidence": ev}]},
+         "withheld": {"n_withheld": n_withheld}, "recon_to_gl": {"dashboard_allowed": False, "dashboard_text": "not informative: unexplained share 30% of the gross difference is above the 10% limit"}}
+    (run / "manifest.json").write_text(json.dumps(m), encoding="utf-8")
+    pnl = pd.DataFrame({"deal_id": ["DL-1", "DL-2"], "state": ["open", "closed"], "quantity_mt": [100.0, 200.0], "revenue": [1e6, 2e6], "purchase_cost": [9e5, 1.8e6], "total_cost": [1e5, 1e5], "gross_margin": [1e4, 1e5], "margin_per_tonne": [100.0, 500.0]})
+    pnl.to_parquet(run / "pnl_snapshot_2026-10-22_v1.parquet", index=False)
+    pnl.assign(gross_margin=[2e4, 1e5]).to_parquet(run / "deal_pnl_view.parquet", index=False)
+    pd.DataFrame({"layer": ["trade_terminal"], "link_type": ["L1"], "population": [10], "matched": [8], "pending": [1], "open": [1], "scan_only_unrecovered": [0], "fan_out_one_to_one": [0], "repeated_pairs_dropped": [0], "top_break_reasons": ["{}"]}).to_parquet(run / "recon_layers.parquet", index=False)
+    pd.DataFrame({"item": ["unexplained"], "amount_usd": [1.0], "count": [1]}).to_parquet(run / "recon_to_gl_items.parquet", index=False)
+    rows = [{"series": "inv_count", "model": "mean28", "origin_date": "2026-10-22", "target_date": f"2026-10-{23 + k}", "step": k + 1, "pred": 10.0, "lo": 5.0, "hi": 15.0, "interval_basis": "realised_errors", "selected": True, "explain": json.dumps({"method": "mean28", "summary": "average of the last 28 days"})} for k in range(7)]
+    rows += [dict(rows[0], series="inv_paid_amount", model="cash_timing", selected=False, step=k + 1, target_date=f"2026-10-{23 + k}", pred=100.0 * (k + 1), lo=None, hi=None, interval_basis="none") for k in range(7)]
+    pd.DataFrame(rows).to_parquet(run / "forecasts.parquet", index=False)
+    pd.DataFrame({"transaction_id": ["INV-1"], "deal_id": ["DL-1"], "source_system": ["invoices"], "anomaly_type": ["scale_slip_x1000"], "anomaly_score": [0.9], "detection_method": ["rule_r1"], "expected_value": [5.0], "actual_value": [5000.0], "difference": [4995.0],
+                  "financial_impact": [5000.0], "explanation": ["A value looks 1000 times too large. An investigation candidate, not a finding."], "investigation_priority": ["High"], "methods_agreeing": [2], "run_id": [run_id], "table": ["invoice_settlement"], "source_id": ["s"], "ref_source_id": [""]}).to_parquet(run / "anomalies.parquet", index=False)
+    pd.DataFrame({"item_id": ["R1", "R2", "R3"], "run_id": run_id, "kind": ["name", "name", "scale"], "table": "t", "source_id": "s", "field": "f", "current": ["ACME SHIPPING", "ACME SHIPPING", "100"], "proposed": ["Acme Shipping", "Acme Shipping", "1"], "reason": "r", "confidence": [0.9, 0.8, 0.6],
+                  "priority": [1.0, 1.0, 1.0], "evidence": "{}", "status": "open"}).to_parquet(run / "review_queue.parquet", index=False)
+    pd.DataFrame({"vendor": ["V1"], "deal_id": ["DL-1"], "service": ["Freight"], "invoice_no": ["I1"], "invoice_date": ["2026-09-01"], "amount_usd": [1000.0], "age_days": [51]}).to_parquet(run / "open_invoices.parquet", index=False)
+    pd.DataFrame({"rule": ["ids.repair"], "action": ["repair"], "count": [4]}).to_parquet(run / "dq_profile.parquet", index=False)
+    registry.upsert("finance_runs", {"run_id": run_id, "desk_date": "2026-10-22", "status": "published" if published else "gate_failed", "published": published}, base / "registry")
+    if published:
+        registry.set_latest(run_id, base / "registry")
+    return run
+
+
+def V_status(k):
+    return {"price": "supported by a document of the right kind", "other": "not checkable on this data"}.get(k, "no supporting document found")
+
+
+@pytest.fixture()
+def snapshot(tmp_path, monkeypatch):
+    base = tmp_path / "out"
+    make_run(base)
+    out = tmp_path / "snap"
+    snap.build(base, out)
+    monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(out))
+    monkeypatch.setattr("deal_finance.settings.output_dir", lambda: tmp_path / "no_live_output")
+    return out
+
+
+def rendered(at) -> str:
+    parts = []
+    for kind in ("title", "header", "subheader", "markdown", "caption", "text", "warning", "info", "error", "success"):
+        parts += [str(getattr(e, "value", "")) for e in getattr(at, kind)]
+    parts += [f"{m.label} {m.value}" for m in at.metric]
+    for df in at.dataframe:
+        parts.append(" ".join(map(str, df.value.columns)) + " " + " ".join(map(str, df.value.to_numpy().ravel().tolist())))
+    parts += [str(j.value) for j in at.json]
+    return "\n".join(parts).lower()
+
+
+def test_the_page_renders_every_tab_from_the_snapshot_with_the_banner_and_no_banned_words(snapshot):
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert not at.exception
+    assert len(at.tabs) == 8
+    text = rendered(at)
+    assert "synthetic" in text and "3 postings withheld: suspected x1000 slip (r1); some slips may be undetected" in text
+    for word in W.BANNED:
+        assert word not in text, word
+    assert "supported by a document of the right kind" in text and not re.search(r"recovered", text)
+    assert "walks closing" in text and "3 of 32" in text and "22 of 29" in text
+
+
+def test_the_walk_that_closes_says_it_is_one_run_and_shows_the_across_worlds_figure(tmp_path, monkeypatch):
+    base = tmp_path / "out"
+    make_run(base, closes=True)
+    out = tmp_path / "snap"
+    snap.build(base, out)
+    monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(out))
+    monkeypatch.setattr("deal_finance.settings.output_dir", lambda: tmp_path / "x")
+    text = rendered(AppTest.from_file(PAGE, default_timeout=60).run())
+    assert "walk closes" in text and "one run on one synthetic world" in text and "3 of 32" in text
+
+
+def test_no_data_and_a_corrupted_snapshot_give_a_message_not_an_exception(tmp_path, monkeypatch, snapshot):
+    monkeypatch.setattr("deal_finance.settings.output_dir", lambda: tmp_path / "none")
+    monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(tmp_path / "missing"))
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert not at.exception and any("no finance run" in i.value.lower() for i in at.info)
+    monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(snapshot))
+    (snapshot / "anomalies.parquet").write_bytes(b"tampered")
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert not at.exception and any("does not match its checksum" in i.value for i in at.info)
+
+
+def test_demo_mode_serves_only_the_snapshot_and_a_stale_live_run_warns(tmp_path, monkeypatch, snapshot):
+    live = tmp_path / "live"
+    make_run(live, run_id="LIVE1", finished=(dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=100)).isoformat())
+    monkeypatch.setattr("deal_finance.settings.output_dir", lambda: live)
+    assert fsrc.choose().kind == "live"
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert not at.exception and any("hours old" in w.value for w in at.warning)
+    monkeypatch.setattr(config, "DEMO_MODE", True)
+    assert fsrc.choose().kind == "snapshot"
+
+
+def test_a_failed_run_never_becomes_the_live_source(tmp_path, monkeypatch):
+    base = tmp_path / "live"
+    make_run(base, run_id="BAD", published=False)
+    monkeypatch.setattr("deal_finance.settings.output_dir", lambda: base)
+    monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(tmp_path / "none"))
+    assert fsrc.choose().kind == "none"
+
+
+def test_the_snapshot_builder_refuses_unpublished_scans_and_stays_read_only(tmp_path):
+    base = tmp_path / "out"
+    make_run(base, run_id="BAD", published=False)
+    with pytest.raises(snap.SnapshotRefused):
+        snap.build(base, tmp_path / "s1", "BAD")
+    make_run(base, run_id="GOOD")
+    before = sorted((p.relative_to(base).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()) for p in base.rglob("*") if p.is_file())
+    meta = snap.build(base, tmp_path / "s2", "GOOD")
+    after = sorted((p.relative_to(base).as_posix(), hashlib.sha256(p.read_bytes()).hexdigest()) for p in base.rglob("*") if p.is_file())
+    assert before == after and fsrc.check_snapshot(tmp_path / "s2") is None
+    assert all(fsrc.sha256(tmp_path / "s2" / n) == d for n, d in meta["files"].items()) and "measured_results.json" in meta["files"]
+    run = make_run(tmp_path / "out2", run_id="SECRET")
+    m = json.loads((run / "manifest.json").read_text())
+    m["note"] = "contact someone@example.com or key sk-abcdefghijklmnop12345"
+    (run / "manifest.json").write_text(json.dumps(m))
+    with pytest.raises(snap.SnapshotRefused):
+        snap.build(tmp_path / "out2", tmp_path / "s3", "SECRET")
+
+
+def test_waterfall_adds_up_and_the_status_words_are_the_three_defined_ones():
+    deal = json.loads((ROOT / "tests" / "finance_walk_example.json").read_text()) if (ROOT / "tests" / "finance_walk_example.json").exists() else None
+    deal = deal or {"deal_id": "D", "entry_netback": 14.0, "final_netback": 6.0, "components": COMPONENTS, "residual": 1.7, "closes": False}
+    deal = dict(deal, final_netback=deal["entry_netback"] + sum(deal["components"].values()) + deal["residual"])
+    wf = V.waterfall(deal)
+    assert wf.iloc[0]["step"] == "Entry netback" and wf.iloc[-1]["step"] == "Final netback" and wf.iloc[-2]["step"] == "Unexplained"
+    assert abs(wf["delta"].sum() + deal["entry_netback"] - deal["final_netback"]) < 1e-9
+    assert "does NOT close" in V.walk_sentence(deal)
+    from deal_finance.pipeline import view_stage as vs
+
+    assert vs.component_status("freight", -4.0, {"invoice": 2})[0] == vs.SUPPORTED
+    assert vs.component_status("freight", -4.0, {"trade_estimate": 1})[0] == vs.NONE_FOUND
+    assert vs.component_status("freight", -4.0, {})[0] == vs.NONE_FOUND
+    assert vs.component_status("fx", 0.0, {})[0] == vs.NOT_CHECKABLE
+    assert vs.component_status("price", -2.0, {}, 2)[0] == vs.SUPPORTED
+
+
+def test_review_queue_groups_by_distinct_name_string_and_recon_to_gl_is_hidden_unless_allowed(snapshot):
+    src = fsrc.choose()
+    g = V.review_by_name(fsrc.table(src, "review_queue"))
+    assert len(g) == 1 and g.iloc[0]["rows"] == 2 and g.iloc[0]["current"] == "ACME SHIPPING"
+    rv = V.recon_view(fsrc.table(src, "recon_layers"), fsrc.manifest(src))
+    assert rv["gl_allowed"] is False and "not informative" in rv["gl_text"]
+
+
+def test_the_finance_page_modules_import_without_the_finance_only_libraries():
+    code = ("import sys\nfor n in ('statsmodels','sklearn','mlflow','duckdb'):\n    sys.modules[n] = None\n"
+            "import finance_source, finance_views.views, finance_views.wording\nprint('ok')")
+    res = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(ROOT), timeout=120)
+    assert res.returncode == 0 and "ok" in res.stdout, res.stderr[-600:]
+
+
+def test_the_real_snapshot_if_present_is_intact():
+    folder = ROOT / "demo" / "finance"
+    if not folder.exists():
+        pytest.skip("demo/finance is built locally and committed by the owner")
+    assert fsrc.check_snapshot(folder) is None
+
+
+def test_the_real_snapshot_renders_all_tabs_without_banned_words(monkeypatch, tmp_path):
+    folder = ROOT / "demo" / "finance"
+    if not folder.exists():
+        pytest.skip("demo/finance is built locally and committed by the owner")
+    monkeypatch.setenv("FINANCE_SNAPSHOT_DIR", str(folder))
+    monkeypatch.setattr("deal_finance.settings.output_dir", lambda: tmp_path / "none")
+    at = AppTest.from_file(PAGE, default_timeout=90).run()
+    assert not at.exception and len(at.tabs) == 8
+    text = rendered(at)
+    for word in W.BANNED:
+        assert word not in text, word
+    assert "postings withheld" in text and "22 of 29" in text
+    at.selectbox[0].select("inv_paid_amount").run()
+    assert not at.exception

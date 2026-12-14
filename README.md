@@ -166,6 +166,13 @@ promotes a link. **No calibration is claimed** unless the scoring step measures 
 
 EIA (free API), GDELT (free), headlines gathered by the Apify actor `topsail/compliant-commodity-intel`, search results from Serper, models from Anthropic, embeddings from Voyage AI, and quotes from Twelve Data or Yahoo Finance if enabled. You must have your own access to each service and comply with its terms. No keys, accounts or data are provided with this project.
 
+## Deal Finance page: live versus snapshot
+
+The dashboard has a second area, **Deal Finance** (`pages/3_Deal_Finance.py`), built on a fully **synthetic** deal ledger (invented counterparties and amounts; every figure is an upper bound).
+- **Live** (a normal local deployment): the news, summaries and brief as before, and the Deal Finance tabs read the latest *published* finance run, when the optional finance refresh job (`FINANCE_ENABLED=true`, see `docs/FINANCE_SCHEDULER.md`) has produced one.
+- **Snapshot** (the whole demo, and the Deal Finance tabs whenever no published run exists): a frozen, committed folder `demo/finance/` of Parquet files, built by `python scripts/make_finance_snapshot.py`. The demo never runs the finance job and never writes.
+Details and a manual checklist: `docs/FINANCE_DASHBOARD.md`.
+
 ## How this was built
 
 [TODO: confirm the wording] Built with AI-assisted development (Claude Code). Design decisions, review and testing are mine.

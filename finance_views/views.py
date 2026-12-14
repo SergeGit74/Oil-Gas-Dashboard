@@ -1,0 +1,128 @@
+# ruff: noqa: E501
+"""The Deal Finance tabs as pure functions (DataFrames and dicts in and out). SYNTHETIC DATA ONLY. Nothing here reads the truth or writes anything."""
+from __future__ import annotations
+
+import json
+
+import pandas as pd
+
+ORDER = ["price", "fx", "freight", "demurrage", "reallocation", "other"]
+
+
+def deal_table(view: pd.DataFrame, default: pd.DataFrame | None = None) -> pd.DataFrame:
+    """The portfolio (display view). `changed_by_withholding` marks deals whose margin differs from the default (view off) table."""
+    if view.empty:
+        return view
+    out = view[["deal_id", "state", "quantity_mt", "revenue", "purchase_cost", "total_cost", "gross_margin", "margin_per_tonne"]].copy()
+    if default is not None and len(default):
+        d = default.set_index("deal_id")["gross_margin"]
+        out["changed_by_withholding"] = [bool(abs(g - d.get(i, g)) > 0.5) for i, g in zip(out["deal_id"], out["gross_margin"])]
+    return out.sort_values("gross_margin").reset_index(drop=True)
+
+
+def totals(df: pd.DataFrame) -> dict:
+    if df.empty:
+        return {}
+    return {"deals": int(len(df)), "quantity_mt": float(df["quantity_mt"].sum()), "revenue": float(df["revenue"].sum()), "gross_margin": float(df["gross_margin"].sum()),
+            "changed_by_withholding": int(df["changed_by_withholding"].sum()) if "changed_by_withholding" in df else 0}
+
+
+def waterfall(deal: dict) -> pd.DataFrame:
+    """Entry netback, each component in the attribution order, the unexplained residual, the final netback (USD per tonne). The steps add up to the final figure by construction."""
+    rows, run = [("Entry netback", deal["entry_netback"], deal["entry_netback"], 0.0)], deal["entry_netback"]
+    for k in [c for c in ORDER if c in deal["components"]]:
+        v = float(deal["components"][k])
+        rows.append((k.capitalize(), run, run + v, v))
+        run += v
+    r = float(deal["residual"])
+    rows.append(("Unexplained", run, run + r, r))
+    rows.append(("Final netback", deal["final_netback"], deal["final_netback"], 0.0))
+    return pd.DataFrame(rows, columns=["step", "start", "end", "delta"])
+
+
+def walk_sentence(deal: dict) -> str:
+    parts = [f"{k} {deal['components'][k]:+.2f}" for k in ORDER if k in deal["components"] and abs(deal["components"][k]) >= 0.005]
+    closes = "The walk closes (nothing unexplained)." if deal.get("closes") else f"The walk does NOT close: {deal['residual']:+.2f} USD/t is unexplained."
+    return (f"Deal {deal['deal_id']} was booked at {deal['entry_netback']:.2f} USD/t and ends at {deal['final_netback']:.2f} USD/t. Steps in USD/t: "
+            + (", ".join(parts) if parts else "none") + f". {closes}")
+
+
+def status_table(deal: dict) -> pd.DataFrame:
+    ev = deal.get("evidence") or {}
+    rows = [(k.capitalize(), float(deal["components"][k]), ev[k]["status"], ev[k]["detail"]) for k in ORDER if k in ev]
+    return pd.DataFrame(rows, columns=["component", "usd_per_tonne", "status", "why"])
+
+
+def across_worlds(results: dict) -> pd.DataFrame:
+    rows = results.get("walks_closing", {}).get("rows", [])
+    return pd.DataFrame([{"state": r["state"], "walks closing": f"{r['closing']} of {r['of']}"} for r in rows])
+
+
+def review_by_name(queue: pd.DataFrame, top: int = 500) -> pd.DataFrame:
+    """Name items grouped by DISTINCT raw name string: one row per string with its proposed canonical name, the lowest confidence and the number of rows it touches."""
+    if queue.empty:
+        return queue
+    q = queue[queue["kind"] == "name"]
+    if q.empty:
+        return q
+    g = q.groupby(["current", "proposed"], dropna=False).agg(rows=("item_id", "count"), confidence=("confidence", "min"), reason=("reason", "first")).reset_index()
+    g["band"] = pd.cut(g["confidence"], [-1, 0.85, 0.95, 2], labels=["review (low)", "review (medium)", "review (high)"]).astype(str)
+    return g.sort_values("rows", ascending=False).head(top).reset_index(drop=True)
+
+
+def queue_kinds(queue: pd.DataFrame) -> pd.DataFrame:
+    return queue["kind"].value_counts().rename_axis("kind").reset_index(name="items") if len(queue) else queue
+
+
+def recon_view(layers: pd.DataFrame, m: dict) -> dict:
+    gl = m.get("recon_to_gl", {})
+    allowed = bool(gl.get("dashboard_allowed"))
+    text = gl.get("dashboard_text", "")
+    return {"layers": layers, "gl_allowed": allowed, "gl_text": text if allowed else (text or "reconciliation to the GL is not shown for this run")}
+
+
+def forecast_series(fc: pd.DataFrame) -> list:
+    if fc.empty:
+        return []
+    return sorted(s for s in fc["series"].unique())
+
+
+def forecast_frame(fc: pd.DataFrame, series: str) -> pd.DataFrame:
+    f = fc[(fc["series"] == series) & fc["selected"]].sort_values("step")
+    return f[["target_date", "pred", "lo", "hi", "model", "interval_basis"]].reset_index(drop=True)
+
+
+def forecast_explain(fc: pd.DataFrame, series: str) -> str:
+    f = fc[(fc["series"] == series) & fc["selected"]]
+    if f.empty:
+        return ""
+    try:
+        e = json.loads(f.iloc[0]["explain"])
+        return f"{e.get('method')}: {e.get('summary')}"
+    except (ValueError, TypeError):
+        return str(f.iloc[0]["explain"])
+
+
+def anomaly_candidates(a: pd.DataFrame, types=None, priorities=None) -> pd.DataFrame:
+    if a.empty:
+        return a
+    f = a
+    if types:
+        f = f[f["anomaly_type"].isin(types)]
+    if priorities:
+        f = f[f["investigation_priority"].isin(priorities)]
+    rank = {"High": 0, "Medium": 1, "Low": 2}
+    f = f.assign(_r=f["investigation_priority"].map(rank).fillna(3)).sort_values(["_r", "financial_impact"], ascending=[True, False]).drop(columns="_r")
+    return f[["investigation_priority", "anomaly_type", "deal_id", "transaction_id", "expected_value", "actual_value", "financial_impact", "methods_agreeing", "explanation"]].reset_index(drop=True)
+
+
+def open_by_vendor(op: pd.DataFrame) -> pd.DataFrame:
+    if op.empty:
+        return op
+    bins = pd.cut(op["age_days"], [-10000, 30, 60, 90, 100000], labels=["0-30 days", "31-60", "61-90", "over 90"])
+    return op.assign(age=bins.astype(str)).pivot_table(index="vendor", columns="age", values="amount_usd", aggfunc="sum", fill_value=0.0).reset_index()
+
+
+def cash_out(fc: pd.DataFrame) -> pd.DataFrame:
+    f = fc[(fc["series"] == "inv_paid_amount") & (fc["model"] == "cash_timing")].sort_values("step")
+    return f[["target_date", "pred"]].reset_index(drop=True) if len(f) else f

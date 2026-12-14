@@ -25,6 +25,7 @@ from deal_finance.forecasting.metrics import mase_scale
 from deal_finance.forecasting.series import build_first_release
 from deal_finance.linkage import l2
 from deal_finance.pipeline import gate as gate_mod
+from deal_finance.pipeline import view_stage
 from deal_finance.pipeline.manifest import RunManifest, config_hash
 from deal_finance.pnl import asof, bridge, recon, recon_gl
 from deal_finance.pnl.canonical import Canonical, load_clean
@@ -414,6 +415,12 @@ def refresh(
                 "by_priority": flags["investigation_priority"].value_counts().to_dict() if len(flags) else {},
             }
             st.rows_out = len(flags)
+        with manifest.stage("view") as st:
+            try:
+                manifest.data["withheld"] = view_stage.build(frames, flags, can, day, fx, cfg["pipeline"]["basis"], run_dir, store, manifest.data["walk"], store / "dq_ledger.parquet")
+                st.rows_out = manifest.data["withheld"]["n_withheld"]
+            except Exception as exc:                  # display tables only: a failure is reported, never gated
+                manifest.data["withheld"] = {"error": f"{type(exc).__name__}: {exc}"[:300]}
         with manifest.stage("checks") as st:
             shutil.copy(store / "review_queue.parquet", run_dir / "review_queue.parquet")
             expected = q["counts"]

@@ -46,14 +46,15 @@ def test_the_manifest_has_per_stage_timings_and_the_walk_status(world):
     out, _, _ = world
     m = manifest_of(out, registry.latest_run_id(out / "registry"))
     names = [s["stage"] for s in m["stages"]]
-    assert [n for n in names if not n.startswith("quality")] == ["batch", "canonical", "reconciliation", "pnl", "forecast", "anomaly", "checks", "gate", "publish"]
+    assert [n for n in names if not n.startswith("quality")] == ["batch", "canonical", "reconciliation", "pnl", "forecast", "anomaly", "view", "checks", "gate", "publish"]
     assert all(s["status"] == "ok" for s in m["stages"] if s["stage"] != "publish")      # the manifest is written inside the publish stage
     assert all(s["start"] for s in m["stages"])
     assert m["walk"]["status"] in ("computed", "no_scenario_deal") and m["gate"]["passed"] and m["status"] == "published"
     assert {"run_id", "code_version", "config_hash", "seed", "desk_day", "batches", "checks", "tables", "recon_to_gl", "snapshot"} <= set(m)
     for t in ("deal_pnl_placeholder",):
         assert t not in m["tables"]
-    assert {"recon_layers", "recon_to_gl_items", "forecasts", "anomalies", "review_queue"} <= set(m["tables"])
+    assert {"recon_layers", "recon_to_gl_items", "forecasts", "anomalies", "review_queue", "deal_pnl_view", "open_invoices", "dq_profile"} <= set(m["tables"])
+    assert "n_withheld" in m["withheld"] and all("status" in c for c in m["walk"].get("deals", [{"evidence": {}}])[0].get("evidence", {}).values())
 
 
 def test_rerunning_a_day_writes_a_new_run_with_identical_tables(world):
