@@ -10,9 +10,33 @@ rules:
     tolerance_rel: 0.02              # |amount - quantity x rate| / (quantity x rate) above this; slip-like ratios are left to R1
   r3_rate_vs_contract:
     tolerance_rel: 0.05              # |rate - contract rate| / contract rate above this; slip-like ratios are left to R1
+  # ---- PROVISIONAL until the dev look (frozen with the dev numbers in log row 57): thresholds of R4-R8 and the statistical layer ----
+  r4_wrong_deal: {quantity_tolerance_rel: 0.005, rate_tolerance_rel: 0.01, services_without_trade: [Inspection, Agency, Storage, Demurrage], min_days_between_same_service: 3, candidate_window_days: 30}
+  r5_wrong_period: {max_days: 14, amount_tolerance_rel: 0.005, amount_tolerance_rel_foreign: 0.25}
+  r6_duplicates: {window_days: 5, quantity_tolerance_rel: 0.005, rate_tolerance_rel: 0.01}
+  r7_reallocation: {window_days: 2, amount_tolerance_rel: 0.001}
+  r8_related_party: {related_parties: [Tamarind Strait Petroleum], tolerance_rel: 0.05}
+  statistical: {modified_z_threshold: 3.5, class_level_factor: 30, class_level_min_usd: 1000000}
 acceptance:                          # scored on dev while designing, then ONCE on the fresh seeds 71, 72, 73 (realistic profile = the rules; stress is reported)
   R1_x1000: {recall_min: 0.80, false_flag_share_max: 0.05, scored_against: "mess truth scale_1000 cells in invoice and ERP amounts still wrong in the cleaned state; flags on cells the cleaning already repaired are reported, not counted as false"}
   R2_amount_vs_qty_rate: {recall_min: 0.90, precision_min: 0.90, scored_against: "planted invoice_amount_vs_qty_rate lines"}
   R3_rate_vs_contract: {recall_min: 0.90, precision_min: 0.90, scored_against: "planted invoice_rate_vs_contract lines"}
 fresh_seeds: [71, 72, 73]
 dev_worlds: [{profile: realistic_rates, seed: 11}, {profile: realistic_rates, seed: 20260101}, {profile: sample_rates, seed: 11}, {profile: sample_rates, seed: 20260101}]
+# PROVISIONAL until the dev look: the priority function
+priority:
+  impact_high_usd: 1000000
+  impact_medium_usd: 50000
+  score_high: 0.25
+  max_agreement_points: 2
+  high_points: 3
+  medium_points: 1
+# ---- R4-R8 acceptance numbers, FROZEN after the dev look (log row 57; the dev numbers are in that row). Scored ONCE on the fresh seeds 71-73, realistic profile, POOLED over the three worlds; counts (found of planted) are printed next to every ratio. ----
+acceptance_r4_r8:
+  R4_wrong_deal: {recall_min: 0.25, explained_precision_min: 0.60, scored_against: "planted wrong_deal lines; a flag is EXPLAINED when it matches a planted line or sits on an invoice whose deal id cell the mess damaged"}
+  R5_wrong_period: {recall_min: 0.35, precision_min: 0.70, scored_against: "planted wrong_period lines (the ERP posting booking the invoice is flagged)"}
+  R6_duplicates: {recall_min: 0.80, precision_min: 0.70, scored_against: "planted duplicate_invoice (the repeated invoice or the original)"}
+  R7_reallocation: {recall_min: 0.80, precision_min: 0.50, scored_against: "planted net_zero_reallocation postings (about 3% of reallocations are legitimate and look the same)"}
+  R8_related_party: {recall_min: 0.70, precision_min: 0.50, scored_against: "planted related_party_off_market trades"}
+  impact_captured_min: 0.70            # share of the planted USD impact captured, reported with and without R8 (related party dominates)
+  r9_payment_timing: "unscored on the generator's truth (it plants none); recall of cases the author designed is reported by the injection harness, labelled as such"
