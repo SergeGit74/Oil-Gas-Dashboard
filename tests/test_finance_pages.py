@@ -175,6 +175,7 @@ def test_waterfall_adds_up_and_the_status_words_are_the_three_defined_ones():
     assert abs(wf["delta"].sum() + deal["entry_netback"] - deal["final_netback"]) < 1e-9
     assert "does not add up" in V.walk_sentence(deal) and "closes" not in V.walk_sentence(deal) and not V.adds_up(deal)
     assert V.adds_up(dict(deal, residual=0.2)) and "adds up (residual" in V.walk_sentence(dict(deal, residual=0.2))
+    pytest.importorskip("duckdb")      # view_stage imports the DuckDB-based P&L code (finance extras); a base install skips this check
     from deal_finance.pipeline import view_stage as vs
 
     assert vs.component_status("freight", -4.0, {"invoice": 2})[0] == vs.SUPPORTED
