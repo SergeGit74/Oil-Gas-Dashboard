@@ -64,6 +64,29 @@ RESULTS = {
         "doc": FM,
         "needle": "the median is 0.0 in the cleaned states",
     },
+    "portfolio_totals": {
+        "text": "Totals move with a few damaged deals. In the Phase 3E evaluation the total P&L of a cleaned realistic world was off from the clean total by +90 to +1,104 USD million (clean totals 402 and 454 USD million). Read the median margin per tonne and the distribution, not the total.",
+        "doc": FM,
+        "needle": "Realistic fresh (clean 402): raw +1,104, v2q +398, v3 +90",
+        "needle2": "realistic dev (clean 454)",
+    },
+    "walk_failure_example": {
+        "title": "When the walk fails (an example from another synthetic world; not this run)",
+        "text": "In one synthetic world (a 30-day-baseline replay world, seed 81) the clean world gives the scenario deal 14.00 to 6.00 USD/t. The cleaned state gave -137.35 to -147.41, because one extra purchase lot was kept (150,000 t bought against 120,000 t sold, a quantity conflict); price came out -2.25 instead of -3.00 and freight -4.30 instead of -1.50. The bridge still added up; the steps were wrong. This is why 'the bridge adds up' is not 'the walk closes'.",
+        "rows": [
+            {"item": "Entry netback (USD/t)", "clean_world": "14.00", "cleaned_state": "-137.35"},
+            {"item": "Final netback (USD/t)", "clean_world": "6.00", "cleaned_state": "-147.41"},
+            {"item": "Price step (USD/t)", "clean_world": "-3.00", "cleaned_state": "-2.25"},
+            {"item": "Freight step (USD/t)", "clean_world": "-1.50", "cleaned_state": "-4.30"},
+            {"item": "Purchase quantity (t)", "clean_world": "120,000", "cleaned_state": "150,000"},
+            {"item": "Sale quantity (t)", "clean_world": "120,000", "cleaned_state": "120,000"},
+            {"item": "Quantity conflict", "clean_world": "no", "cleaned_state": "yes"},
+        ],
+        "doc": FM,
+        "needle": "entry 14.00 to final 6.00, price -3.00, freight -1.50",
+        "needle2": "entry -137.35 to final -147.41, price -2.25, freight -4.30",
+        "needle3": "150,000 t purchase against 120,000 t sale",
+    },
     "walks_closing": {
         "text": "Walks that close on cleaned data across worlds (the bridge residual within 0.25 USD/t and every component right), 32 walks = 16 worlds x 2 as-of days. The bridge is exact on the clean world: the failures are data damage, not the bridge.",
         "rows": [

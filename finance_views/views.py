@@ -71,6 +71,11 @@ def status_table(deal: dict) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=["component", "usd_per_tonne", "status", "why"])
 
 
+def failure_example(results: dict) -> pd.DataFrame:
+    ex = results.get("walk_failure_example", {})
+    return pd.DataFrame(ex.get("rows", []))
+
+
 def across_worlds(results: dict) -> pd.DataFrame:
     rows = results.get("walks_closing", {}).get("rows", [])
     return pd.DataFrame([{"state": r["state"], "walks closing": f"{r['closing']} of {r['of']}"} for r in rows])

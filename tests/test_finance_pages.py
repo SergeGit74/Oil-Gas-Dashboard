@@ -96,6 +96,15 @@ def test_the_page_renders_every_tab_from_the_snapshot_with_the_banner_and_no_ban
     assert "median margin per tonne" in text and "not yet final" in text and "name variants not yet resolved are listed separately" in text and "v1 co." in text
 
 
+def test_portfolio_total_is_captioned_and_the_failure_example_is_on_two_tabs(snapshot):
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert not at.exception
+    text = rendered(at)
+    assert "totals move with a few damaged deals" in text and "summed gross margin (usd), a fragile total" in text
+    assert text.count("when the walk fails (an example from another synthetic world; not this run)") == 2
+    assert "150,000" in text and "-137.35" in text and "quantity conflict" in text
+
+
 def test_the_walk_that_closes_says_it_is_one_run_and_shows_the_across_worlds_figure(tmp_path, monkeypatch):
     base = tmp_path / "out"
     make_run(base, closes=True)

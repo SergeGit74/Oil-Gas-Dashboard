@@ -61,9 +61,10 @@ with tabs[0]:
         c[0].metric("Deals", f"{t['deals']:,}")
         c[1].metric("Loaded tonnes", f"{t['quantity_mt']:,.0f}")
         c[2].metric("Revenue (USD)", f"{t['revenue']:,.0f}")
-        c[3].metric("Gross margin (USD)", f"{t['gross_margin']:,.0f}")
+        c[3].metric("Summed gross margin (USD), a fragile total", f"{t['gross_margin']:,.0f}")
         if t["changed_by_withholding"]:
             st.caption(f"{t['changed_by_withholding']} deals have a different margin because of the withheld postings.")
+    st.caption(res.get("portfolio_totals", {}).get("text", ""))
     st.dataframe(dt, width="stretch", hide_index=True)
 
 with tabs[1]:
@@ -91,6 +92,11 @@ with tabs[1]:
         else:
             st.warning(f"The bridge does not add up in this run: {d['residual']:+.2f} USD/t is unexplained; the Unexplained bar above is real, not rounded away.")
         st.caption(W.BRIDGE_VS_CLOSES)
+    fx_ = res.get("walk_failure_example", {})
+    if fx_:
+        st.subheader(fx_["title"])
+        st.caption(fx_["text"])
+        st.dataframe(V.failure_example(res), hide_index=True, width="stretch")
     st.subheader("Walks that close on cleaned data, across synthetic worlds (evaluation definition)")
     st.caption(res.get("walks_closing", {}).get("text", ""))
     st.dataframe(V.across_worlds(res), hide_index=True, width="stretch")
@@ -182,6 +188,11 @@ with tabs[7]:
         st.write("- " + line)
     st.write(W.NOT_BUILT)
     st.write(W.BRIDGE_VS_CLOSES)
+    fx_ = res.get("walk_failure_example", {})
+    if fx_:
+        st.subheader(fx_["title"])
+        st.caption(fx_["text"])
+        st.dataframe(V.failure_example(res), hide_index=True, width="stretch")
     st.subheader("Walks that close on cleaned data, across synthetic worlds (evaluation definition)")
     st.dataframe(V.across_worlds(res), hide_index=True, width="stretch")
     st.subheader("This run")

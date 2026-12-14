@@ -43,3 +43,9 @@ Build: `python scripts/make_finance_snapshot.py --base <finance output folder> -
 9. Method and Data: limitations list, "not built" line, no banned words.
 10. Narrow window (about 400 px wide): tables scroll inside their frame; nothing overlaps; tabs stay reachable.
 11. Delete or edit one file in `demo/finance/`: the page must stop with a checksum message.
+
+## Snapshot provenance rule (Phase 8)
+The snapshot's `code_version` is the commit that was HEAD when the run was made. It must equal the commit of the code that built it, so the snapshot is rebuilt (same rule: standard realistic 84-day world, fresh seed 91, final day) after ANY later change to `pages/`, `finance_views/`, `finance_source.py`, `scripts/` or `deal_finance/`. Commits that only touch documentation (README, docs/, notes) do not make the stamp wrong. A rebuilt snapshot is committed only if the owner-reviewed data files are unchanged (compared by sha256; run id, timings, `captured_at` and the meta stamp may differ).
+
+## Two static panels (Phase 8)
+Portfolio: a caption under the metrics says totals move with a few damaged deals (Phase 3E: +90 to +1,104 USD million against clean totals of 402 and 454); read the median and the distribution. Margin Walk and Method: "When the walk fails (an example from another synthetic world; not this run)": clean world 14.00 to 6.00, cleaned state -137.35 to -147.41, one extra purchase lot (150,000 t bought against 120,000 t sold), price -2.25 and freight -4.30 instead of -3.00 and -1.50. The numbers are in `finance_views/measured_results.json` and tied by a test to `docs/FINANCE_MODEL.md`.
