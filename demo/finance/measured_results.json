@@ -1,0 +1,373 @@
+{
+ "about": "Measured on SYNTHETIC worlds where the truth is known (fresh seeds, scored once, rules frozen before scoring). A real ledger will be worse. Every ratio is shown with its counts.",
+ "anomaly_realistic": [
+  {
+   "label": "R1 x1000 slips (recall)",
+   "found": 53,
+   "of": 64,
+   "line": "needs 0.80",
+   "verdict": "met",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 53 of 64 = 0.83",
+   "note": "53 flags, 0 false"
+  },
+  {
+   "label": "R2 amount vs quantity x rate",
+   "found": 129,
+   "of": 129,
+   "line": "needs 0.90",
+   "verdict": "met",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 129 of 129",
+   "note": ""
+  },
+  {
+   "label": "R3 rate vs contract",
+   "found": 299,
+   "of": 299,
+   "line": "needs 0.90",
+   "verdict": "met",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 299 of 299",
+   "note": ""
+  },
+  {
+   "label": "R4 wrong deal",
+   "found": 30,
+   "of": 72,
+   "line": "needs 0.25",
+   "verdict": "met",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 30 of 72 = 0.42",
+   "note": "precision against the planted lines only 0.11; 181 of 284 flags explained (0.64, needs 0.60) because the cleaned data still carry damaged deal ids"
+  },
+  {
+   "label": "R5 wrong period",
+   "found": 36,
+   "of": 83,
+   "line": "needs 0.35",
+   "verdict": "met",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 36 of 83 = 0.43",
+   "note": "precision 36 of 43 = 0.84"
+  },
+  {
+   "label": "R6 duplicates",
+   "found": 22,
+   "of": 29,
+   "line": "needs 0.80",
+   "verdict": "NOT MET",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 22 of 29 = 0.76",
+   "note": "the clean world finds 28 of 29; precision 32 of 32"
+  },
+  {
+   "label": "R7 reallocation",
+   "found": 64,
+   "of": 71,
+   "line": "needs 0.80",
+   "verdict": "met",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 64 of 71 = 0.90",
+   "note": "precision 128 of 198 = 0.65"
+  },
+  {
+   "label": "R8 related party",
+   "found": 64,
+   "of": 69,
+   "line": "needs 0.70",
+   "verdict": "met",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "found 64 of 69 = 0.93",
+   "note": "precision 109 of 145 = 0.75"
+  }
+ ],
+ "anomaly_impact": {
+  "with_r8": "459m of 505m = 0.91",
+  "without_r8": "60.3m of 80.3m = 0.75",
+  "line": "needs 0.70",
+  "doc": "docs/ANOMALY_DETECTION.md",
+  "needle": "459m of 505m = 0.91",
+  "needle2": "60.3m of 80.3m = 0.75"
+ },
+ "anomaly_stress": [
+  {
+   "label": "R1 x1000 slips",
+   "found": 426,
+   "of": 560,
+   "line": "reported, not a rule",
+   "verdict": "below the realistic line",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R1 426 of 560 = 0.76",
+   "note": ""
+  },
+  {
+   "label": "R2",
+   "found": 7460,
+   "of": 7514,
+   "line": "reported",
+   "verdict": "",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R2 7,460 of 7,514",
+   "note": ""
+  },
+  {
+   "label": "R3",
+   "found": 4593,
+   "of": 4615,
+   "line": "reported",
+   "verdict": "",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R3 4,593 of 4,615",
+   "note": ""
+  },
+  {
+   "label": "R4",
+   "found": 22,
+   "of": 67,
+   "line": "reported",
+   "verdict": "",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R4 22 of 67",
+   "note": ""
+  },
+  {
+   "label": "R5",
+   "found": 24,
+   "of": 85,
+   "line": "reported",
+   "verdict": "below the 0.35 line",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R5 24 of 85",
+   "note": ""
+  },
+  {
+   "label": "R6",
+   "found": 27,
+   "of": 28,
+   "line": "reported",
+   "verdict": "",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R6 27 of 28",
+   "note": ""
+  },
+  {
+   "label": "R7",
+   "found": 47,
+   "of": 69,
+   "line": "reported",
+   "verdict": "below the 0.80 line",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R7 47 of 69 = 0.68",
+   "note": ""
+  },
+  {
+   "label": "R8",
+   "found": 68,
+   "of": 71,
+   "line": "reported",
+   "verdict": "",
+   "doc": "docs/ANOMALY_DETECTION.md",
+   "needle": "R8 68 of 71",
+   "note": ""
+  }
+ ],
+ "forecast": {
+  "weekday_pattern": {
+   "text": "7 of 7 weekdays within 0.10 of the clean world on all 9 realistic series-worlds",
+   "doc": "docs/MODEL_SELECTION.md",
+   "needle": "7 of 7 weekdays within 0.10 of the clean world on all 9 realistic"
+  },
+  "value_claim": [
+   {
+    "class": "counts",
+    "improvement_pct": 4.9,
+    "needs_pct": 5,
+    "verdict": "NO CLAIM",
+    "doc": "docs/MODEL_SELECTION.md",
+    "needle": "4.9%, NO CLAIM"
+   },
+   {
+    "class": "amounts",
+    "improvement_pct": 22.4,
+    "needs_pct": 5,
+    "verdict": "holds, but mostly a robust baseline beating a seasonal model on damaged data",
+    "doc": "docs/MODEL_SELECTION.md",
+    "needle": "realistic 22.4% (claim holds"
+   },
+   {
+    "class": "bank",
+    "improvement_pct": 36.6,
+    "needs_pct": 5,
+    "verdict": "holds, same caveat",
+    "doc": "docs/MODEL_SELECTION.md",
+    "needle": "realistic 36.6% (claim holds"
+   }
+  ],
+  "selected_models_realistic": {
+   "median28": 9,
+   "seasonal_naive": 8,
+   "mean28": 7,
+   "holt_winters": 4,
+   "cash_timing": 2,
+   "ridge": 0,
+   "series_worlds": 30,
+   "doc": "docs/MODEL_SELECTION.md",
+   "needle": "median28 9, seasonal naive 8, mean28 7, Holt-Winters 4, cash timing 2"
+  },
+  "damage_bound": {
+   "text": "best 7-day-sum WAPE cleaned vs clean world, realistic worlds 51/52/53: invoice amount 28 vs 22, 10 vs 10, 43 vs 18; bank receipts 89 vs 19, 83 vs 11, 80 vs 16",
+   "doc": "docs/MODEL_SELECTION.md",
+   "needle": "invoice amount 28 vs 22, 10 vs 10, 43 vs 18; bank receipts 89 vs 19, 83 vs 11, 80 vs 16"
+  },
+  "cash_timing": {
+   "text": "best model of the series in 2 of the 6 realistic paid series-worlds (never the paid count); 105% against 19% for seasonal naive on the paid amount of world 53",
+   "doc": "docs/MODEL_SELECTION.md",
+   "needle": "best model of the series in 2 of the 6 realistic paid series-worlds"
+  }
+ },
+ "data_quality": {
+  "deal_level_within_tolerance": [
+   {
+    "profile": "realistic",
+    "state": "raw",
+    "deals": 780,
+    "of": 1694,
+    "doc": "docs/FINANCE_MODEL.md",
+    "needle": "780, 1071, 1196 of 1694"
+   },
+   {
+    "profile": "realistic",
+    "state": "cleaned (v2q)",
+    "deals": 1071,
+    "of": 1694,
+    "doc": "docs/FINANCE_MODEL.md",
+    "needle": "780, 1071, 1196 of 1694"
+   },
+   {
+    "profile": "realistic",
+    "state": "cleaned + re-link (v3)",
+    "deals": 1196,
+    "of": 1694,
+    "doc": "docs/FINANCE_MODEL.md",
+    "needle": "780, 1071, 1196 of 1694"
+   },
+   {
+    "profile": "stress",
+    "state": "raw",
+    "deals": 472,
+    "of": 1785,
+    "doc": "docs/FINANCE_MODEL.md",
+    "needle": "472, 771, 911 of 1785"
+   },
+   {
+    "profile": "stress",
+    "state": "cleaned (v2q)",
+    "deals": 771,
+    "of": 1785,
+    "doc": "docs/FINANCE_MODEL.md",
+    "needle": "472, 771, 911 of 1785"
+   },
+   {
+    "profile": "stress",
+    "state": "cleaned + re-link (v3)",
+    "deals": 911,
+    "of": 1785,
+    "doc": "docs/FINANCE_MODEL.md",
+    "needle": "472, 771, 911 of 1785"
+   }
+  ],
+  "relink": {
+   "right": 301,
+   "changes": 305,
+   "orphans_right": 380,
+   "orphans": 473,
+   "doc": "docs/FINANCE_MODEL.md",
+   "needle": "305 changes, 301 right"
+  },
+  "text": "Share of deals whose margin is within 0.25 USD/t of the clean world, last built day, pooled over 16 synthetic worlds. Mean margin errors stay large (tens to hundreds of USD/t) because a few wrong deals dominate."
+ },
+ "portfolio": {
+  "median_error_text": "the median absolute margin error is 0.0 USD/t in the cleaned states, while the mean error stays large (tens to hundreds of USD/t) because a few wrong deals dominate",
+  "doc": "docs/FINANCE_MODEL.md",
+  "needle": "the median is 0.0 in the cleaned states"
+ },
+ "portfolio_totals": {
+  "text": "Totals move with a few damaged deals. In the Phase 3E evaluation the total P&L of a cleaned realistic world was off from the clean total by +90 to +1,104 USD million (clean totals 402 and 454 USD million). Read the median margin per tonne and the distribution, not the total.",
+  "doc": "docs/FINANCE_MODEL.md",
+  "needle": "Realistic fresh (clean 402): raw +1,104, v2q +398, v3 +90",
+  "needle2": "realistic dev (clean 454)"
+ },
+ "walk_failure_example": {
+  "title": "When the walk fails (an example from another synthetic world; not this run)",
+  "text": "In one synthetic world (a 30-day-baseline replay world, seed 81) the clean world gives the scenario deal 14.00 to 6.00 USD/t. The cleaned state gave -137.35 to -147.41, because one extra purchase lot was kept (150,000 t bought against 120,000 t sold, a quantity conflict); price came out -2.25 instead of -3.00 and freight -4.30 instead of -1.50. The bridge still added up; the steps were wrong. This is why 'the bridge adds up' is not 'the walk closes'.",
+  "rows": [
+   {
+    "item": "Entry netback (USD/t)",
+    "clean_world": "14.00",
+    "cleaned_state": "-137.35"
+   },
+   {
+    "item": "Final netback (USD/t)",
+    "clean_world": "6.00",
+    "cleaned_state": "-147.41"
+   },
+   {
+    "item": "Price step (USD/t)",
+    "clean_world": "-3.00",
+    "cleaned_state": "-2.25"
+   },
+   {
+    "item": "Freight step (USD/t)",
+    "clean_world": "-1.50",
+    "cleaned_state": "-4.30"
+   },
+   {
+    "item": "Purchase quantity (t)",
+    "clean_world": "120,000",
+    "cleaned_state": "150,000"
+   },
+   {
+    "item": "Sale quantity (t)",
+    "clean_world": "120,000",
+    "cleaned_state": "120,000"
+   },
+   {
+    "item": "Quantity conflict",
+    "clean_world": "no",
+    "cleaned_state": "yes"
+   }
+  ],
+  "doc": "docs/FINANCE_MODEL.md",
+  "needle": "entry 14.00 to final 6.00, price -3.00, freight -1.50",
+  "needle2": "entry -137.35 to final -147.41, price -2.25, freight -4.30",
+  "needle3": "150,000 t purchase against 120,000 t sale"
+ },
+ "walks_closing": {
+  "text": "Walks that close on cleaned data across worlds (the bridge residual within 0.25 USD/t and every component right), 32 walks = 16 worlds x 2 as-of days. The bridge is exact on the clean world: the failures are data damage, not the bridge.",
+  "rows": [
+   {
+    "state": "clean world (control)",
+    "closing": 32,
+    "of": 32
+   },
+   {
+    "state": "raw data",
+    "closing": 8,
+    "of": 32
+   },
+   {
+    "state": "cleaned (v2q)",
+    "closing": 3,
+    "of": 32
+   },
+   {
+    "state": "cleaned + re-link (v3, the default)",
+    "closing": 3,
+    "of": 32
+   }
+  ],
+  "doc": "docs/FINANCE_MODEL.md",
+  "needle": "32 walks, clean 32, raw 8, v2q 3, v3 3"
+ }
+}

@@ -1,0 +1,396 @@
+{
+ "run_id": "P7B91",
+ "desk_day": "2026-09-29",
+ "seed": 91,
+ "config_hash": "e6cd8079c82524c2",
+ "code_version": "6ffd093",
+ "started_at": "2026-12-14T14:57:59.593305+00:00",
+ "stages": [
+  {
+   "stage": "batch",
+   "start": "2026-12-14T14:57:59.593305+00:00",
+   "rows_in": null,
+   "rows_out": 26916,
+   "status": "ok",
+   "seconds": 2.344,
+   "extra": {
+    "new_days": 0
+   },
+   "end": "2026-12-14T14:58:01.936817+00:00"
+  },
+  {
+   "stage": "quality_full",
+   "start": "2026-12-14T14:58:01.958352+00:00",
+   "rows_in": null,
+   "rows_out": 26916,
+   "status": "ok",
+   "seconds": 222.92,
+   "extra": {},
+   "end": "2026-12-14T15:01:44.878610+00:00"
+  },
+  {
+   "stage": "canonical",
+   "start": "2026-12-14T15:01:44.898599+00:00",
+   "rows_in": null,
+   "rows_out": 26146,
+   "status": "ok",
+   "seconds": 2.82,
+   "extra": {},
+   "end": "2026-12-14T15:01:47.718963+00:00"
+  },
+  {
+   "stage": "reconciliation",
+   "start": "2026-12-14T15:01:47.718963+00:00",
+   "rows_in": null,
+   "rows_out": 4,
+   "status": "ok",
+   "seconds": 38.488,
+   "extra": {},
+   "end": "2026-12-14T15:02:26.207438+00:00"
+  },
+  {
+   "stage": "pnl",
+   "start": "2026-12-14T15:02:26.207438+00:00",
+   "rows_in": null,
+   "rows_out": 523,
+   "status": "ok",
+   "seconds": 28.162,
+   "extra": {},
+   "end": "2026-12-14T15:02:54.369214+00:00"
+  },
+  {
+   "stage": "forecast",
+   "start": "2026-12-14T15:02:54.369214+00:00",
+   "rows_in": null,
+   "rows_out": 77,
+   "status": "ok",
+   "seconds": 46.106,
+   "extra": {},
+   "end": "2026-12-14T15:03:40.475094+00:00"
+  },
+  {
+   "stage": "anomaly",
+   "start": "2026-12-14T15:03:40.475094+00:00",
+   "rows_in": null,
+   "rows_out": 422,
+   "status": "ok",
+   "seconds": 59.851,
+   "extra": {},
+   "end": "2026-12-14T15:04:40.326512+00:00"
+  },
+  {
+   "stage": "view",
+   "start": "2026-12-14T15:04:40.326512+00:00",
+   "rows_in": null,
+   "rows_out": 23,
+   "status": "ok",
+   "seconds": 13.508,
+   "extra": {},
+   "end": "2026-12-14T15:04:53.834260+00:00"
+  },
+  {
+   "stage": "checks",
+   "start": "2026-12-14T15:04:53.834260+00:00",
+   "rows_in": null,
+   "rows_out": 1,
+   "status": "ok",
+   "seconds": 0.005,
+   "extra": {},
+   "end": "2026-12-14T15:04:53.839243+00:00"
+  },
+  {
+   "stage": "gate",
+   "start": "2026-12-14T15:04:53.839243+00:00",
+   "rows_in": null,
+   "rows_out": null,
+   "status": "ok",
+   "seconds": 0.002,
+   "extra": {},
+   "end": "2026-12-14T15:04:53.841241+00:00"
+  },
+  {
+   "stage": "publish",
+   "start": "2026-12-14T15:04:53.841241+00:00",
+   "rows_in": null,
+   "rows_out": null,
+   "status": "running",
+   "seconds": null,
+   "extra": {}
+  }
+ ],
+ "tables": {
+  "anomalies": {
+   "rows": 422
+  },
+  "deal_pnl_view": {
+   "rows": 523
+  },
+  "dq_profile": {
+   "rows": 54
+  },
+  "forecasts": {
+   "rows": 77
+  },
+  "open_invoices": {
+   "rows": 513
+  },
+  "pnl_snapshot_2026-09-29_v1": {
+   "rows": 523
+  },
+  "recon_layers": {
+   "rows": 4
+  },
+  "recon_to_gl_items": {
+   "rows": 11
+  },
+  "review_queue": {
+   "rows": 5520
+  }
+ },
+ "batches": [
+  {
+   "day": "2026-09-27",
+   "kind": "batch",
+   "rows": 126,
+   "checksum": "1ad32526b2ba3b28bfb71d0fa2a239f34fa48967b161620c6faea8f26e8dfbf5",
+   "reused": true
+  },
+  {
+   "day": "2026-09-28",
+   "kind": "batch",
+   "rows": 321,
+   "checksum": "da212c8947a2342c33f79f182ca553f2d465e74406b4751424da54dda66920ad",
+   "reused": true
+  },
+  {
+   "day": "2026-09-29",
+   "kind": "batch",
+   "rows": 444,
+   "checksum": "0d6f58cac580d9258b6a59f9bf5dee7320c44521e1ecd5a7633f1a4f5bd62de7",
+   "reused": true
+  }
+ ],
+ "checks": {
+  "checks": [
+   {
+    "check": "store_row_counts",
+    "status": "pass",
+    "detail": {
+     "bank_statements": 3732,
+     "ctrm_etrm_trades": 4816,
+     "erp_accounting": 7529,
+     "invoice_settlement": 4338,
+     "price_feeds": 770,
+     "terminal_events": 5731
+    }
+   }
+  ],
+  "n_checks": 1,
+  "n_failed": 0
+ },
+ "walk": {
+  "status": "computed",
+  "residual_tolerance_usd_mt": 0.25,
+  "deals": [
+   {
+    "deal_id": "DL-1077",
+    "entry_netback": 14.0,
+    "final_netback": 6.0,
+    "components": {
+     "price": -3.0,
+     "fx": -0.8,
+     "freight": -1.5,
+     "demurrage": -2.2,
+     "reallocation": -0.5,
+     "other": -0.0
+    },
+    "residual": 0.0,
+    "closes": true,
+    "quantity_conflict": false,
+    "evidence": {
+     "price": {
+      "status": "supported by a document of the right kind",
+      "detail": "2 recorded versions of the deal's trade lots with different prices (trade records, not invoices)",
+      "rows": {
+       "trade lots with a changed price": 4
+      }
+     },
+     "fx": {
+      "status": "supported by a document of the right kind",
+      "detail": "rows of the right kind exist on this deal: 1 erp posting",
+      "rows": {
+       "erp_posting": 1
+      }
+     },
+     "freight": {
+      "status": "supported by a document of the right kind",
+      "detail": "rows of the right kind exist on this deal: 4 invoice",
+      "rows": {
+       "invoice": 4
+      }
+     },
+     "demurrage": {
+      "status": "supported by a document of the right kind",
+      "detail": "rows of the right kind exist on this deal: 4 invoice",
+      "rows": {
+       "invoice": 4
+      }
+     },
+     "reallocation": {
+      "status": "supported by a document of the right kind",
+      "detail": "rows of the right kind exist on this deal: 1 erp posting",
+      "rows": {
+       "erp_posting": 1
+      }
+     },
+     "other": {
+      "status": "supported by a document of the right kind",
+      "detail": "rows of the right kind exist on this deal: 3 invoice",
+      "rows": {
+       "invoice": 3
+      }
+     }
+    }
+   }
+  ]
+ },
+ "gate": {
+  "passed": true,
+  "reasons": [],
+  "checks": [
+   {
+    "check": "recon_floor_L1",
+    "status": "pass",
+    "detail": "matched 1574 of 1776 = 0.89, floor 0.6"
+   },
+   {
+    "check": "recon_floor_L3",
+    "status": "pass",
+    "detail": "matched 1874 of 2365 = 0.79, floor 0.55"
+   },
+   {
+    "check": "recon_floor_L4",
+    "status": "pass",
+    "detail": "matched 998 of 2006 = 0.50, floor 0.45"
+   },
+   {
+    "check": "keys_unique",
+    "status": "pass",
+    "detail": "all keys unique"
+   },
+   {
+    "check": "as_of_regression",
+    "status": "pass",
+    "detail": true
+   },
+   {
+    "check": "no_future_data",
+    "status": "pass",
+    "detail": {}
+   },
+   {
+    "check": "control_totals",
+    "status": "pass",
+    "detail": true
+   },
+   {
+    "check": "bridge_ran",
+    "status": "pass",
+    "detail": true
+   },
+   {
+    "check": "recon_to_gl_ran",
+    "status": "pass",
+    "detail": true
+   },
+   {
+    "check": "forecast_schema",
+    "status": "pass",
+    "detail": "valid"
+   },
+   {
+    "check": "anomaly_schema",
+    "status": "pass",
+    "detail": "valid"
+   }
+  ]
+ },
+ "status": "published",
+ "child": {},
+ "quality": {
+  "mode": "full",
+  "days": [
+   "2026-09-29"
+  ],
+  "reason": "full run is cheap (last 223.3s <= 480s)",
+  "summary": {
+   "seconds": 216.32,
+   "ledger_rows": 19534,
+   "review_items": 5520,
+   "raw_unchanged": true
+  },
+  "rows_delta": {
+   "ctrm_etrm_trades": 4816,
+   "erp_accounting": 7529,
+   "invoice_settlement": 4338,
+   "bank_statements": 3732,
+   "terminal_events": 5731,
+   "price_feeds": 770
+  }
+ },
+ "recon_to_gl": {
+  "as_of": "2026-09-29",
+  "operational_pnl": -59598870.37528065,
+  "gl_pnl": 19213039394.008724,
+  "difference": -19272638264.384007,
+  "gross_difference": 25871604699.842907,
+  "unexplained_share": 0.0075040482608102746,
+  "dashboard_allowed": true,
+  "dashboard_text": "reconciliation to the GL: unexplained share 0.8% of the gross difference"
+ },
+ "snapshot": {
+  "rows": 523,
+  "checksum": "b6464f5027afa58c",
+  "self_consistent": true,
+  "previous_day_regression": null,
+  "previous_day": "2026-09-29"
+ },
+ "forecast_status": {
+  "inv_count": "median28",
+  "inv_amount": "ridge",
+  "bank_count": "seasonal_naive",
+  "bank_in_usd": "median28",
+  "bank_out_usd": "median28",
+  "bank_net_usd": "median28",
+  "erp_count": "mean28",
+  "erp_amount_usd": "mean28",
+  "inv_paid_amount": "mean28",
+  "inv_paid_count": "mean28"
+ },
+ "anomalies": {
+  "flags": 422,
+  "by_type": {
+   "wrong_deal": 104,
+   "invoice_rate_vs_contract": 91,
+   "net_zero_reallocation": 78,
+   "invoice_amount_vs_qty_rate": 45,
+   "related_party_off_market": 43,
+   "scale_slip_x1000": 27,
+   "duplicate_invoice": 15,
+   "wrong_period": 12,
+   "duplicate_trade": 7
+  },
+  "by_priority": {
+   "Medium": 319,
+   "Low": 72,
+   "High": 31
+  }
+ },
+ "withheld": {
+  "n_withheld": 23,
+  "anomaly_type": "scale_slip_x1000",
+  "table": "erp_accounting"
+ },
+ "finished_at": "2026-12-14T15:04:53.845242+00:00",
+ "seconds_total": 414.252
+}
