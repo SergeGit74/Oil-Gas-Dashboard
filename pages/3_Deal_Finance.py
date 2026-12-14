@@ -45,12 +45,11 @@ with tabs[0]:
     dt = V.deal_table(pnl_view, pnl_def)
     dist = V.distribution(dt)
     if dist:
-        c = st.columns(4)
+        c = st.columns(3)
         c[0].metric("Median margin per tonne (USD)", f"{dist['median_margin_per_tonne']:,.2f}")
         c[1].metric("Deals with a negative margin", f"{dist['negative']:,} of {dist['deals']:,} ({dist['share_negative']:.0%})")
         c[2].metric("Deals not yet final", f"{dist['not_final']:,}")
-        c[3].metric("Sorted by", "revenue, largest first")
-        st.caption("Early-lifecycle deals carry cost before revenue, so some negative margins are timing, not loss. Some are data damage: the table below is sorted by revenue, not by margin.")
+        st.caption("Early-lifecycle deals carry cost before revenue, so some negative margins are timing, not loss. Some are data damage: the table below is sorted by revenue (largest first), not by margin.")
         pm = res.get("portfolio", {})
         if pm:
             st.caption(f"Measured on synthetic worlds: {pm['median_error_text']}; share of deals within 0.25 USD/t of the clean world: "
@@ -80,8 +79,11 @@ with tabs[1]:
             st.caption("A negative netback means the cost lines in this run are large compared with the sale lots: remaining data damage in the cleaned costs, not a trading result.")
         wf = V.waterfall(d)
         lo, hi = min(wf["start"].min(), wf["end"].min()), max(wf["start"].max(), wf["end"].max())
-        chart = alt.Chart(wf).mark_bar().encode(x=alt.X("step:N", sort=None, title=None), y=alt.Y("start:Q", scale=alt.Scale(domain=[min(0, lo) - 1, hi + 1]), title="USD per tonne"), y2="end:Q",
-                                              color=alt.condition(alt.datum.delta < 0, alt.value("#c0504d"), alt.value("#4f81bd")), tooltip=["step", "delta", "end"])
+        colour = alt.Color("colour:N", scale=alt.Scale(domain=["booked/final", "decrease", "increase"], range=["#4f81bd", "#c0504d", "#7a9a3a"]), legend=alt.Legend(title=None))
+        base = alt.Chart(wf).encode(x=alt.X("step:N", sort=None, title=None, axis=alt.Axis(labelAngle=-45)))
+        bars = base.mark_bar().encode(y=alt.Y("start:Q", scale=alt.Scale(domain=[min(0, lo) - 1, hi + 1]), title="USD per tonne"), y2="end:Q", color=colour, tooltip=["step", "delta", "end"])
+        labels = base.mark_text(dy=-6, fontSize=11).encode(y="end:Q", text="label:N")
+        chart = bars + labels
         st.altair_chart(chart, width="stretch")
         st.dataframe(wf.round(2), hide_index=True, width="stretch")
         st.subheader("What supports each step")

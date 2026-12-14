@@ -37,15 +37,18 @@ def totals(df: pd.DataFrame) -> dict:
 
 def waterfall(deal: dict) -> pd.DataFrame:
     """Entry netback, each component in the attribution order, the unexplained residual, the final netback (USD per tonne). The steps add up to the final figure by construction."""
-    rows, run = [("Entry netback", deal["entry_netback"], deal["entry_netback"], 0.0)], deal["entry_netback"]
+    entry, final = float(deal["entry_netback"]), float(deal["final_netback"])
+    rows, run = [("Entry netback (booked)", 0.0, entry, 0.0, "total", f"{entry:.2f}")], entry
     for k in [c for c in ORDER if c in deal["components"]]:
         v = float(deal["components"][k])
-        rows.append((k.capitalize(), run, run + v, v))
+        rows.append((k.capitalize(), run, run + v, v, "step", f"{v:+.2f}"))
         run += v
     r = float(deal["residual"])
-    rows.append(("Unexplained", run, run + r, r))
-    rows.append(("Final netback", deal["final_netback"], deal["final_netback"], 0.0))
-    return pd.DataFrame(rows, columns=["step", "start", "end", "delta"])
+    rows.append(("Unexplained", run, run + r, r, "step", f"{r:+.2f}"))
+    rows.append(("Final netback", 0.0, final, 0.0, "total", f"{final:.2f}"))
+    df = pd.DataFrame(rows, columns=["step", "start", "end", "delta", "kind", "label"])
+    df["colour"] = ["booked/final" if k == "total" else ("decrease" if d < 0 else "increase") for k, d in zip(df["kind"], df["delta"])]
+    return df
 
 
 ADDS_UP_TOLERANCE = 0.25

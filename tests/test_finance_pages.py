@@ -171,7 +171,10 @@ def test_waterfall_adds_up_and_the_status_words_are_the_three_defined_ones():
     deal = deal or {"deal_id": "D", "entry_netback": 14.0, "final_netback": 6.0, "components": COMPONENTS, "residual": 1.7, "closes": False}
     deal = dict(deal, final_netback=deal["entry_netback"] + sum(deal["components"].values()) + deal["residual"])
     wf = V.waterfall(deal)
-    assert wf.iloc[0]["step"] == "Entry netback" and wf.iloc[-1]["step"] == "Final netback" and wf.iloc[-2]["step"] == "Unexplained"
+    assert wf.iloc[0]["step"] == "Entry netback (booked)" and wf.iloc[-1]["step"] == "Final netback" and wf.iloc[-2]["step"] == "Unexplained"
+    tot = wf[wf["kind"] == "total"]
+    assert list(tot["step"]) == ["Entry netback (booked)", "Final netback"] and (tot["start"] == 0).all() and (tot["end"] - tot["start"]).abs().min() > 1.0   # the end bars have height
+    assert list(tot["label"]) == [f"{deal['entry_netback']:.2f}", f"{deal['final_netback']:.2f}"] and set(wf[wf["kind"] == "step"]["label"].str[0]) <= {"+", "-"}
     assert abs(wf["delta"].sum() + deal["entry_netback"] - deal["final_netback"]) < 1e-9
     assert "does not add up" in V.walk_sentence(deal) and "closes" not in V.walk_sentence(deal) and not V.adds_up(deal)
     assert V.adds_up(dict(deal, residual=0.2)) and "adds up (residual" in V.walk_sentence(dict(deal, residual=0.2))
@@ -241,3 +244,10 @@ def test_the_snapshot_keeps_every_anomaly_type_and_the_largest_slips(tmp_path):
     assert len(out) <= snap.ANOMALY_TOP and set(out["anomaly_type"]) == {r["anomaly_type"] for r in rows}
     slips = out[out["anomaly_type"] == "scale_slip_x1000"]
     assert len(slips) <= 40 and slips["financial_impact"].min() >= 20.0
+
+
+def test_portfolio_metrics_are_not_truncated_text_and_the_sort_is_stated_in_a_caption(snapshot):
+    at = AppTest.from_file(PAGE, default_timeout=60).run()
+    assert not at.exception
+    assert all(len(str(m.value)) <= 24 for m in at.metric), [m.value for m in at.metric]
+    assert "sorted by revenue (largest first)" in rendered(at)
