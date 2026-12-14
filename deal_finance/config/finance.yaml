@@ -23,6 +23,9 @@ pipeline:
     seed: 7                      # the independent reference FX table the Phase 3-5 evaluations used
     span_days: 900               # from the history start; fixed, because the walk is rescaled to its last day
   stages: [batch, quality, canonical, reconciliation, pnl, forecast, anomaly, checks, gate, publish]
+  quality:                       # FROZEN (log row 60) after the first 23-day replay and before the second
+    mode: auto                   # auto = a full quality run each day while the last full run took at most full_budget_seconds, else daily deltas + the weekly full rebuild; full; daily
+    full_budget_seconds: 480     # the timeout is 1200 s; the other stages took 80-170 s on the replay, so a full run up to 480 s leaves a 4x margin on those
   catch_up_max_days: 7           # more missed days than this: the state table is rebuilt by a full run instead of daily deltas
   basis: v1
   gate:

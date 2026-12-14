@@ -21,6 +21,7 @@ from jobs.run_ingestion import run_ingestion
 from jobs.run_prices import purge_old_ticks, run_prices
 from jobs.send_brief_email import send_brief_email
 from jobs.source_health import check_source_health
+from jobs.finance_hook import register as register_finance
 
 log = logging.getLogger("scheduler")
 TIMEZONE = config.DESK_TIMEZONE  # set DESK_TIMEZONE in .env
@@ -147,6 +148,7 @@ def validate_mode():
 def register_jobs(scheduler, mode="local", tz=None, hours=None):
     """Add the jobs for the mode. Local: the five regular jobs. Deployment: deployment_cycle only, at minute 0 of
     each hour in `hours` in timezone `tz`. Every other job is left unregistered."""
+    register_finance(scheduler, mode, tz, hours)
     if mode == "deployment":
         hours = hours if hours is not None else config.DEPLOY_RUN_HOURS
         scheduler.add_job(deployment_cycle, "cron", hour=",".join(str(h) for h in hours), minute=0,
