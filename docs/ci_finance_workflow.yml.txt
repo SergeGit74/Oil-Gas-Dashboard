@@ -1,0 +1,31 @@
+# PROPOSAL ONLY (not under .github/, so it does not run). To use it: review, rename to .github/workflows/finance.yml and commit it yourself.
+# Purpose: run the Deal Finance tests with the finance extras installed, and FAIL if any test was skipped because DuckDB (or another finance library) is missing,
+# so that a missing dependency can never pass silently. The OCR job and the OCR pytest marker are n/a: checkpoint 4 (OCR and scans) is not built.
+# No secrets, no network beyond pip, never runs jobs.*.
+name: finance
+on:
+  push:
+  pull_request:
+jobs:
+  finance-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install base and finance requirements
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt -c constraints.txt
+          pip install -r requirements-finance.txt -c constraints.txt
+      - name: Lint
+        run: ruff check .
+      - name: Finance tests (skips are reported)
+        run: |
+          python -m pytest tests/finance tests/test_finance_scheduler_hook.py tests/test_finance_pages.py tests/test_finance_results.py tests/test_verification_log.py -q -rs | tee finance_test_report.txt
+      - name: Fail on a skipped test that mentions a finance library
+        run: |
+          if grep -iE "SKIPPED.*(duckdb|statsmodels|scikit|sklearn|mlflow|rapidfuzz|pillow)" finance_test_report.txt; then
+            echo "a finance test was skipped because a finance library is missing"; exit 1
+          fi

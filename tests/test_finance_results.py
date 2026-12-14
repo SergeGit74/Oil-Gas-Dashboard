@@ -43,3 +43,30 @@ def test_the_json_is_up_to_date_with_the_generator():
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     assert json.loads(json.dumps(mod.RESULTS)) == RES
+
+
+def test_readme_headline_numbers_come_from_the_results_file():
+    import re
+
+    readme = (ROOT / "README.md").read_text(encoding="utf-8")
+    a, b = readme.index("## The three headline results"), readme.index("## What is synthetic")
+    sec = readme[a:b]
+    allowed = set()
+    for e in RES["anomaly_realistic"] + RES["anomaly_stress"]:
+        allowed.add((e["found"], e["of"]))
+    for r in RES["data_quality"]["deal_level_within_tolerance"]:
+        allowed.add((r["deals"], r["of"]))
+    for r in RES["walks_closing"]["rows"]:
+        allowed.add((r["closing"], r["of"]))
+    rl = RES["data_quality"]["relink"]
+    allowed |= {(rl["right"], rl["changes"]), (rl["orphans_right"], rl["orphans"])}
+    found = [(int(x.replace(",", "")), int(y.replace(",", ""))) for x, y in re.findall(r"(\d[\d,]*) of (\d[\d,]*)", sec)]
+    assert len(found) >= 15
+    assert not [f for f in found if f not in allowed], [f for f in found if f not in allowed]
+    for must in ("53 of 64", "22 of 29", "1,196 of 1,694", "3 of 32", "30 of 72"):
+        assert must in sec
+    pct = {v["improvement_pct"] for v in RES["forecast"]["value_claim"]}
+    for p in re.findall(r"(\d+\.\d)%", sec):
+        assert float(p) in pct, p
+    assert "459m of 505m = 0.91" in sec and RES["anomaly_impact"]["with_r8"] in sec
+    assert "KNOWN_GAPS" in readme and "[TODO" in readme
