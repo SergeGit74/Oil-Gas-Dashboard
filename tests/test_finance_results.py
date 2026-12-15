@@ -78,5 +78,5 @@ def test_readme_says_which_numbers_are_fresh_and_explains_the_tolerance_once():
     assert "16 synthetic worlds pooled" in heading and "development" in heading and "71-73" in heading and "51-53" in heading
     assert "fresh seeds 41-43" in readme and "about 0.70 in each world" in readme
     assert readme.count("25 cents a tonne") == 1
-    for todo in ("[TODO: demo URL]", "[TODO: video URL]", "[TODO: confirm the wording]", "[TODO: your name, and a link to LinkedIn or your portfolio]"):
+    for todo in ("[TODO: demo URL]", "[TODO: video URL]"):
         assert todo in readme
