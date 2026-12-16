@@ -77,6 +77,108 @@ streamlit run app.py            # terminal 2
 
 Deal Finance extras (tests, the refresh job): `pip install -r requirements-finance.txt -c constraints.txt`. Python 3.11.5 or newer (tested on 3.11).
 
+## Run it yourself
+
+### Four ways to run it
+
+| Way | What you get | Keys | Cost |
+|---|---|---|---|
+| Hosted demo (URL not published yet) | frozen snapshot, read-only | none | none |
+| Clone + demo mode (`streamlit run demo_app/streamlit_app.py`, sets `DEMO_MODE`) | the same snapshot, locally | none | none |
+| Full live, `SCHEDULER_MODE=deployment` | one news run a day, no price polling | yes | your API spend |
+| Full live, `SCHEDULER_MODE=local` (default) | news every 20 minutes, prices every 5 minutes in trading hours (longer if a provider quota requires it), brief 05:30 Asia/Dubai | yes | your API spend, higher |
+
+In both live modes, Deal Finance (still synthetic) is switched on with `FINANCE_ENABLED=true`.
+
+### Setup
+
+Python 3.11.5 or newer (tested on 3.11).
+
+```bash
+python -m venv venv
+source venv/Scripts/activate          # Git Bash on Windows
+# .\venv\Scripts\Activate.ps1         # PowerShell
+pip install -r requirements.txt -c constraints.txt
+pip install -r requirements-finance.txt -c constraints.txt    # finance extras only
+python -c "import storage"                                    # base check, creates the database
+python -c "import duckdb, statsmodels, sklearn, mlflow"       # finance extras check
+```
+
+UNVERIFIED: that `constraints.txt` resolves cleanly together with the finance extras in a new environment.
+
+### Settings in `.env`
+
+Start from `.env.example`. Names only; never commit the file.
+
+| Name | Used for | Default |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | tagging, brief, evaluation (both live modes) | empty |
+| `ANTHROPIC_WORKSPACE_ID` | only if the Anthropic key is organization-scoped | empty |
+| `VOYAGE_API_KEY` | embeddings | empty |
+| `EIA_API_KEY` | EIA data | empty |
+| `SERPER_API_KEY` | corroboration search | empty |
+| `APIFY_TOKEN` | news collection | empty |
+| `SCHEDULER_MODE` | `local` or `deployment` | `local` |
+| `DEPLOY_RUN_HOURS` | run hours; applies in deployment mode only | `6` |
+| `DESK_TIMEZONE` | the desk's day and times | `Asia/Dubai` |
+| `SCHEDULER_TZ` | time zone of the schedule | `DESK_TIMEZONE` |
+| `FINANCE_ENABLED` | turns the finance refresh job on | `false` |
+| `FINANCE_MIN_FREE_MB` | skip the finance run below this free memory (Windows) | `0` (off) |
+| `FINANCE_REFRESH_TIMEOUT_MIN` | kill the finance run after this many minutes | `20` |
+| `DAILY_COST_BUDGET_USD` | alert after a day exceeds it (local mode only) | `10` |
+| `TWELVE_DATA_API_KEY`, `ENABLE_YAHOO_FALLBACK`, `PRICE_PROVIDERS` | optional price sources (local mode) | empty, `false`, `twelvedata,yahoo,eia` |
+| `SLACK_WEBHOOK_URL` | optional alerts | empty |
+| `EMAIL_ENABLED`, `EMAIL_TO`, `EMAIL_FROM`, `EMAIL_OWNER`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` | optional brief e-mail | off |
+| `DEMO_MODE` | **do not set for live runs**: everything becomes read-only and jobs refuse | off |
+
+**There is no hard spending cap in the code.** Set limits at Anthropic, Serper, Apify and Voyage yourself.
+
+### Start
+
+```bash
+python -m jobs.scheduler                        # terminal 1
+streamlit run app.py --server.headless true     # terminal 2, then open http://127.0.0.1:8501
+python -m jobs.run_finance_refresh              # optional: one finance refresh by hand (no API calls)
+```
+
+### Time, cost and memory
+
+| Item | Value | Basis |
+|---|---|---|
+| Finance refresh, first run on a new machine | 836 s (of which 373 s built 119 days of history) | MEASURED 15 Dec 2026, author's Windows PC, other work running |
+| Finance refresh, a later day | 471 s to the gate (batch 31 s, 1 new day) | MEASURED 16 Dec 2026, same PC |
+| Finance refresh, 30-day replay | median 262 s (152 to 357) | MEASURED on the dev machine, log row 61 |
+| Finance timeout | 20 minutes | setting |
+| Full quality stage against its 480 s "auto" line | 234 s (15 Dec), 206 s (16 Dec) | MEASURED; above the line, daily-delta mode returns |
+| News run, deployment mode | 103 s | MEASURED 15 Dec 2026, one run |
+| News cycles, local mode | 112 s for the first (it included the brief), 26 to 35 s for the next five | MEASURED 16 Dec 2026, partial day |
+| Cost, one deployment run | 0.129 USD (Claude 0.126, Serper 0.003, Apify 0.0002) | MEASURED 15 Dec 2026 |
+| Cost, local mode | 0.223 USD over six cycles; 0.008 to 0.145 per cycle (the highest included the brief) | MEASURED 16 Dec 2026, partial day (about 1 h 40 min) |
+| Cost, a full local day | cycles with new articles cost a few cents each, plus the brief with its check (about 0.07 USD per the docs) | NOT MEASURED |
+| Cost, finance side | 0 (synthetic data, no network) | by design |
+| Memory, finance child | peak 489 MB | MEASURED, 30-day replay, log row 61 |
+| Memory, scheduler + dashboard + Chroma together | unknown | NOT MEASURED |
+
+The author's PC has run low on memory before. `FINANCE_MIN_FREE_MB=1500` was the author's choice and is not tuned. Do not overlap heavy jobs.
+
+### Check that it worked
+
+- Dashboard header: recent "Last collection" and today's "Brief generated".
+- Cost panel: a run with a cost.
+- Deal Finance caption: "live: latest published run" (not "frozen snapshot").
+- `outputs/finance/runs/<run_id>/manifest.json`: status `published`.
+- The finance job publishes once per desk day. On 16 Dec 2026, with 20-minute ticks, it ran once (run `R20261216T131152`, claim attempts 1, no second run folder over the later ticks).
+
+### Stop, and what not to do
+
+- Press Ctrl+C in both terminals. If a finance run is in progress, wait for it to finish.
+- Do not use Docker for this: it was never built or run on the author's machine.
+- Do not set `DEMO_MODE` for live runs.
+- Do not run two schedulers.
+- Do not commit `.env`, `dashboard_store.db` or `outputs/`.
+
+**Known quirks:** deployment mode does not poll prices, so a brief generated after a long deployment-mode gap compares today's prices with stale ones under "What changed since yesterday". The 16 Dec 2026 brief showed this (Brent 95.4 to 83.37).
+
 ## Known gaps
 
 The full list is in [`docs/KNOWN_GAPS.md`](docs/KNOWN_GAPS.md): no OCR or scanned documents, no bank slips, no "Your book" brief section, nothing validated on a real ledger, the finance job never run under the real scheduler for days, Docker never built on the author's machine, the daily-delta fallback, item 4a switched off, the walk that closes in 3 of 32 worlds, duplicates below their line. The news side: no real Slack message or email was sent from this repo; LLM judgments are not validated against analysts.
