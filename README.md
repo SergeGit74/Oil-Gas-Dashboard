@@ -61,13 +61,13 @@ pip install -r demo_app/requirements.txt
 streamlit run demo_app/streamlit_app.py
 ```
 
-**Run it yourself (own keys, own spend):**
+**Quick start (own keys, own spend):**
 
 ```powershell
-git clone https://github.com/SergeGit74/Oil-Gas-Dashboard.git
+git clone -b deal-finance https://github.com/SergeGit74/Oil-Gas-Dashboard.git
 cd Oil-Gas-Dashboard
 python -m venv venv
-venv\Scripts\activate
+venv\Scripts\activate           # Windows (the only platform tested)
 pip install -r requirements.txt -c constraints.txt
 copy .env.example .env          # fill in your keys
 python -c "import storage"
@@ -75,7 +75,7 @@ python -m jobs.scheduler        # terminal 1
 streamlit run app.py            # terminal 2
 ```
 
-Deal Finance extras (tests, the refresh job): `pip install -r requirements-finance.txt -c constraints.txt`. Python 3.11.5 or newer (tested on 3.11).
+Deal Finance extras (tests, the refresh job): `pip install -r requirements-finance.txt -c constraints.txt`. Python 3.11.5 or newer (tested on 3.11). Set FINANCE_ENABLED=true in .env to run the refresh in the scheduler.
 
 ## Run it yourself
 
