@@ -5,7 +5,7 @@ Two things in one repository, one dashboard:
 1. **Morning intelligence (live code, real APIs):** a scheduler collects oil and gas news and prices, scores source trust, writes a morning brief only from verified articles and **checks the brief against its sources before publishing it**.
 2. **Deal Finance (fully synthetic):** a package that cleans messy deal ledgers, links invoices, ERP postings, bank lines and trades, builds a deal P&L and a margin walk, forecasts cash-related series and flags anomalies. Everything here runs on an **invented** generator with known defects, so every result is an **upper bound** for a real ledger, not an estimate of one.
 
-**Status: working draft.** Not financial, investment or trading advice. Demo: [TODO: demo URL]. Walkthrough: [TODO: video URL]. Screenshots:  ![Morning Intelligence dashboard: market prices and EIA weekly data](docs/images/01_morning_intelligence_prices.png)
+**Status: working draft.** Not financial, investment or trading advice. Demo: deal-finance-and-morning-brief.streamlit.app (frozen snapshot, read-only, no keys; Deal Finance data are synthetic). Walkthrough: [TODO: video URL].. Screenshots:  ![Morning Intelligence dashboard: market prices and EIA weekly data](docs/images/01_morning_intelligence_prices.png)
 
 ![Morning Intelligence dashboard: sentiment charts and morning brief](docs/images/02_morning_brief_sentiment.png)
 
