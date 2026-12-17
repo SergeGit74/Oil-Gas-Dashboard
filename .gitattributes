@@ -1,0 +1,2 @@
+# The finance snapshot is checksummed byte for byte (finance_source.check_snapshot): git must never convert its line endings.
+demo/finance/** -text
